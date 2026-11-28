@@ -125,6 +125,8 @@ func BenchmarkCompareWithScheme(b *testing.B) {
 		{name: "Gentoo", a: "1.2.3_rc1", other: "1.2.3", scheme: "gentoo"},
 		{name: "GentooRevision", a: "1.2.3a_p1-r2", other: "1.2.3a_p2-r1", scheme: "gentoo"},
 		{name: "APK", a: "1.2.3_rc1", other: "1.2.3", scheme: "apk"},
+		{name: "IntDot", a: "1.2.3", other: "1.2.4", scheme: "intdot"},
+		{name: "IntDotUneven", a: "1.2.3.4.5.6.7.8.9", other: "1.2.3.4.5.6.7.8", scheme: "intdot"},
 	}
 	for _, tt := range tests {
 		b.Run(tt.name, func(b *testing.B) {

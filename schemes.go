@@ -620,22 +620,33 @@ func intDotPrefix(s string) string {
 	return s
 }
 
+// compareIntDot compares two versions one dot-separated component at a time.
 func compareIntDot(a, b string) int {
 	a, b = intDotPrefix(a), intDotPrefix(b)
-	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
-	for i := 0; i < len(pa) || i < len(pb); i++ {
+	ia, ib := 0, 0
+	for ia <= len(a) || ib <= len(b) {
 		var va, vb string
-		if i < len(pa) {
-			va = pa[i]
-		}
-		if i < len(pb) {
-			vb = pb[i]
-		}
+		va, ia = nextIntDotComponent(a, ia)
+		vb, ib = nextIntDotComponent(b, ib)
 		if c := cmpNumStr(va, vb); c != 0 {
 			return c
 		}
 	}
 	return 0
+}
+
+// nextIntDotComponent returns the component of s that starts at i and the
+// start of the next one. After the last component it returns "" and an index
+// past len(s), and "" compares like a missing component.
+func nextIntDotComponent(s string, i int) (string, int) {
+	if i > len(s) {
+		return "", i
+	}
+	j := strings.IndexByte(s[i:], '.')
+	if j < 0 {
+		return s[i:], len(s) + 1
+	}
+	return s[i : i+j], i + j + 1
 }
 
 func compareOpenSSL(a, b string) int {
