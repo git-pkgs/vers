@@ -72,8 +72,6 @@ func validAPKVersion(s string) bool {
 	return true
 }
 
-// apkVersionIsPrerelease needs no invalid check of its own: the scanner ends
-// at the first invalid token, so only a suffix before it can decide.
 func apkVersionIsPrerelease(s string) bool {
 	sc := newAPKScanner(s)
 	for t := sc.next(); t.kind != apkTokenEnd; t = sc.next() {
@@ -84,9 +82,8 @@ func apkVersionIsPrerelease(s string) bool {
 	return false
 }
 
-// apkScanner yields one token at a time, so compareAPK walks both versions in
-// lockstep instead of building a token slice for each side. After an invalid
-// token, and once the input is used up, it returns apkTokenEnd.
+// apkScanner yields one token at a time. After an invalid token, and once the
+// input is used up, it returns apkTokenEnd.
 type apkScanner struct {
 	s        string
 	i        int
