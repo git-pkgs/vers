@@ -130,6 +130,9 @@ func TestEcosystemComparatorsDoNotAllocate(t *testing.T) {
 		{name: "Conan build", compare: compareConan, a: "1.2.0-alpha+build1", b: "1.2-alpha+build2"},
 		{name: "Gentoo", compare: compareGentoo, a: "1.2.3_rc1", b: "1.2.3"},
 		{name: "Gentoo revision", compare: compareGentoo, a: "1.2.3a_p1-r2", b: "1.2.3a_p2-r1"},
+		{name: "APK", compare: compareAPK, a: "1.2.3_rc1", b: "1.2.3"},
+		{name: "APK hash and revision", compare: compareAPK, a: "1.2.3a_p1~abc-r2", b: "1.2.3a_p1~abd-r1"},
+		{name: "APK invalid", compare: compareAPK, a: "1.2.3_bogus", b: "1.2.3"},
 	}
 
 	for _, tt := range tests {
