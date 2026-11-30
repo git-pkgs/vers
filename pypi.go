@@ -3,6 +3,7 @@ package vers
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // PEP 440 version parsing and comparison.
@@ -34,7 +35,7 @@ var pep440PreTags = map[string]int{
 // converted to int.
 type pep440Version struct {
 	epoch   string
-	release []string
+	release string
 	hasPre  bool
 	preTag  int
 	preNum  string
@@ -42,49 +43,135 @@ type pep440Version struct {
 	post    string
 	hasDev  bool
 	dev     string
-	local   []pep440LocalPart
+	local   string
 }
 
-type pep440LocalPart struct {
-	s     string
-	isNum bool
-}
-
+// Keep components as slices of the input. In particular, comparing versions
+// doesn't need to materialize lists of release or local components.
 func parsePEP440(s string) (pep440Version, bool) {
+	// The regexp uses Unicode case folding: for example it accepts a Kelvin
+	// sign in a local label. Preserve that behavior on the uncommon non-ASCII
+	// path, instead of approximating regexp's folding rules in the scanner.
+	if !isASCIIString(s) {
+		return parsePEP440Regexp(s)
+	}
+	s = strings.Trim(s, " \t\r\n\f") // RE2's \s, not Unicode whitespace
+	if len(s) > 0 && (s[0] == 'v' || s[0] == 'V') {
+		s = s[1:]
+	}
+
+	var v pep440Version
+	first, rest := cutPEP440Digits(s)
+	if first == "" {
+		return pep440Version{}, false
+	}
+	if strings.HasPrefix(rest, "!") {
+		v.epoch = first
+		s = rest[1:]
+		first, rest = cutPEP440Digits(s)
+		if first == "" {
+			return pep440Version{}, false
+		}
+	}
+	for len(rest) >= 2 && rest[0] == '.' && isASCIIDigit(rest[1]) {
+		_, rest = cutPEP440Digits(rest[1:])
+	}
+	v.release = s[:len(s)-len(rest)]
+	if rest == "" {
+		return v, true
+	}
+
+	pre, n, remaining := cutPEP440Qualifier(rest, "preview", "alpha", "beta", "pre", "rc", "a", "b", "c")
+	if pre != "" {
+		v.hasPre, v.preTag, v.preNum, rest = true, pep440PreTags[pre], n, remaining
+	}
+	if len(rest) >= 2 && rest[0] == '-' && isASCIIDigit(rest[1]) {
+		v.hasPost = true
+		v.post, rest = cutPEP440Digits(rest[1:])
+	} else if tag, n, remaining := cutPEP440Qualifier(rest, "post", "rev", "r"); tag != "" {
+		v.hasPost, v.post, rest = true, n, remaining
+	}
+	if tag, n, remaining := cutPEP440Qualifier(rest, "dev"); tag != "" {
+		v.hasDev, v.dev, rest = true, n, remaining
+	}
+	if rest == "" {
+		return v, true
+	}
+	if rest[0] != '+' || len(rest) == 1 {
+		return pep440Version{}, false
+	}
+	v.local = rest[1:]
+	needAlnum := true
+	for i := range len(v.local) {
+		c := v.local[i]
+		if isASCIIAlnum(c) {
+			needAlnum = false
+		} else if !needAlnum && isPEP440Separator(c) {
+			needAlnum = true
+		} else {
+			return pep440Version{}, false
+		}
+	}
+	if needAlnum {
+		return pep440Version{}, false
+	}
+	return v, true
+}
+
+func parsePEP440Regexp(s string) (pep440Version, bool) {
 	m := pep440Regex.FindStringSubmatch(s)
 	if m == nil {
 		return pep440Version{}, false
 	}
-
-	v := pep440Version{epoch: m[1]}
-
-	v.release = strings.Split(m[2], ".")
-
-	if m[3] != "" {
-		v.hasPre = true
-		v.preTag = pep440PreTags[strings.ToLower(m[3])]
-		v.preNum = m[4]
+	v := pep440Version{
+		epoch: m[1], release: m[2],
+		hasPre: m[3] != "", preTag: pep440PreTags[strings.ToLower(m[3])], preNum: m[4],
+		hasPost: m[5] != "" || m[7] != "", post: m[6],
+		hasDev: m[8] != "", dev: m[9],
+		local: m[10],
 	}
+	if m[7] != "" {
+		v.post = m[7]
+	}
+	return v, true
+}
 
-	if m[5] != "" || m[7] != "" {
-		v.hasPost = true
-		if m[7] != "" {
-			v.post = m[7]
-		} else {
-			v.post = m[6]
+func isASCIIString(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
 		}
 	}
+	return true
+}
 
-	if m[8] != "" {
-		v.hasDev = true
-		v.dev = m[9]
+func cutPEP440Digits(s string) (digits, rest string) {
+	i := 0
+	for i < len(s) && isASCIIDigit(s[i]) {
+		i++
 	}
+	return s[:i], s[i:]
+}
 
-	if m[10] != "" {
-		v.local = parsePEP440Local(m[10])
+func isPEP440Separator(c byte) bool { return c == '.' || c == '-' || c == '_' }
+
+func cutPEP440Qualifier(s string, tags ...string) (tag, digits, rest string) {
+	input := s
+	if s != "" && isPEP440Separator(s[0]) {
+		s = s[1:]
 	}
-
-	return v, true
+	for _, tag := range tags {
+		if len(s) < len(tag) || !strings.EqualFold(s[:len(tag)], tag) {
+			continue
+		}
+		s = s[len(tag):]
+		if s != "" && isPEP440Separator(s[0]) {
+			s = s[1:]
+		}
+		digits, rest = cutPEP440Digits(s)
+		return tag, digits, rest
+	}
+	return "", "", input
 }
 
 // pep440CompatibleUpper returns the exclusive upper bound for a ~= clause.
@@ -93,17 +180,20 @@ func parsePEP440(s string) (pep440Version, bool) {
 // The bound is derived from release segments only and preserves the epoch.
 func pep440CompatibleUpper(version string) (string, bool) {
 	v, ok := parsePEP440(version)
-	if !ok || len(v.release) < 2 { //nolint:mnd
+	last := strings.LastIndexByte(v.release, '.')
+	if !ok || last < 0 {
 		return "", false
 	}
-	head := make([]string, len(v.release)-1)
-	copy(head, v.release[:len(v.release)-1])
-	head[len(head)-1] = incNumStr(head[len(head)-1])
-	upper := strings.Join(head, ".")
+	upper := bumpPEP440Release(v.release[:last])
 	if cmpNumStr(v.epoch, "0") != 0 {
 		upper = trimLeadingZeros(v.epoch) + "!" + upper
 	}
 	return upper, true
+}
+
+func bumpPEP440Release(release string) string {
+	start := strings.LastIndexByte(release, '.') + 1
+	return release[:start] + incNumStr(release[start:])
 }
 
 // incNumStr returns the decimal string s+1 for a non-negative integer string.
@@ -118,17 +208,6 @@ func incNumStr(s string) string {
 		b[i] = '0'
 	}
 	return "1" + string(b)
-}
-
-func parsePEP440Local(s string) []pep440LocalPart {
-	raw := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
-		return r == '.' || r == '-' || r == '_'
-	})
-	parts := make([]pep440LocalPart, 0, len(raw))
-	for _, p := range raw {
-		parts = append(parts, pep440LocalPart{s: p, isNum: isDigits(p)})
-	}
-	return parts
 }
 
 func isDigits(s string) bool {
@@ -155,7 +234,7 @@ func comparePyPI(a, b string) int {
 	if c := cmpNumStr(va.epoch, vb.epoch); c != 0 {
 		return c
 	}
-	if c := cmpNumStrSlice(va.release, vb.release); c != 0 {
+	if c := compareDotNumbers(va.release, vb.release); c != 0 {
 		return c
 	}
 	if c := cmpPEP440Pre(va, vb); c != 0 {
@@ -247,65 +326,50 @@ func trimLeadingZeros(s string) string {
 	return s[i:]
 }
 
-func cmpNumStrSlice(a, b []string) int {
-	n := len(a)
-	if len(b) > n {
-		n = len(b)
+func cutPEP440Local(s string) (part, rest string) {
+	if i := strings.IndexAny(s, ".-_"); i >= 0 {
+		return s[:i], s[i+1:]
 	}
-	for i := 0; i < n; i++ {
-		var x, y string
-		if i < len(a) {
-			x = a[i]
-		}
-		if i < len(b) {
-			y = b[i]
-		}
-		if c := cmpNumStr(x, y); c != 0 {
-			return c
-		}
-	}
-	return 0
+	return s, ""
 }
 
-func cmpPEP440Local(a, b []pep440LocalPart) int {
-	// No local sorts before any local.
-	if len(a) == 0 && len(b) == 0 {
-		return 0
-	}
-	if len(a) == 0 {
-		return -1
-	}
-	if len(b) == 0 {
-		return 1
-	}
-	n := len(a)
-	if len(b) > n {
-		n = len(b)
-	}
-	for i := 0; i < n; i++ {
-		if i >= len(a) {
-			return -1
+func cmpPEP440Local(a, b string) int {
+	for a != "" && b != "" {
+		pa, ra := cutPEP440Local(a)
+		pb, rb := cutPEP440Local(b)
+		na, nb := isDigits(pa), isDigits(pb)
+		if na != nb {
+			return cmpInt(boolInt(na), boolInt(nb)) // numeric labels sort last
 		}
-		if i >= len(b) {
-			return 1
-		}
-		pa, pb := a[i], b[i]
-		// Numeric segments sort after strings; within kind, natural order.
-		if pa.isNum != pb.isNum {
-			if pa.isNum {
-				return 1
-			}
-			return -1
-		}
-		if pa.isNum {
-			if c := cmpNumStr(pa.s, pb.s); c != 0 {
-				return c
-			}
+		var c int
+		if na {
+			c = cmpNumStr(pa, pb)
 		} else {
-			if c := cmpString(pa.s, pb.s); c != 0 {
-				return c
-			}
+			c = cmpPEP440LocalText(pa, pb)
+		}
+		if c != 0 {
+			return c
+		}
+		a, b = ra, rb
+	}
+	return cmpInt(boolInt(a != ""), boolInt(b != ""))
+}
+
+func cmpPEP440LocalText(a, b string) int {
+	for i := range min(len(a), len(b)) {
+		x, y := a[i], b[i]
+		if x >= utf8.RuneSelf || y >= utf8.RuneSelf {
+			return cmpString(strings.ToLower(a), strings.ToLower(b))
+		}
+		if x >= 'A' && x <= 'Z' {
+			x += 'a' - 'A'
+		}
+		if y >= 'A' && y <= 'Z' {
+			y += 'a' - 'A'
+		}
+		if x != y {
+			return cmpInt(int(x), int(y))
 		}
 	}
-	return 0
+	return cmpInt(len(a), len(b))
 }

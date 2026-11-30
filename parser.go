@@ -1008,9 +1008,7 @@ func parsePypiPrefixRange(version string, exclude bool) (*Range, error) {
 		return nil, fmt.Errorf("invalid pypi prefix constraint: %s", version)
 	}
 	lower := prefix + ".dev0"
-	upperRelease := append([]string(nil), v.release...)
-	upperRelease[len(upperRelease)-1] = incNumStr(upperRelease[len(upperRelease)-1])
-	upper := strings.Join(upperRelease, ".") + ".dev0"
+	upper := bumpPEP440Release(v.release) + ".dev0"
 	if bang := strings.IndexByte(prefix, '!'); bang >= 0 {
 		epoch := trimLeadingZeros(v.epoch)
 		lower = epoch + "!" + prefix[bang+1:] + ".dev0"

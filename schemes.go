@@ -621,7 +621,10 @@ func intDotPrefix(s string) string {
 }
 
 func compareIntDot(a, b string) int {
-	a, b = intDotPrefix(a), intDotPrefix(b)
+	return compareDotNumbers(intDotPrefix(a), intDotPrefix(b))
+}
+
+func compareDotNumbers(a, b string) int {
 	for {
 		va, restA, moreA := nextDotPart(a)
 		vb, restB, moreB := nextDotPart(b)

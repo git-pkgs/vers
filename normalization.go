@@ -133,11 +133,13 @@ func formatPEP440(v pep440Version) string {
 		result.WriteString(trimLeadingZeros(v.epoch))
 		result.WriteByte('!')
 	}
-	for i, part := range v.release {
-		if i > 0 {
+	for rest := v.release; rest != ""; {
+		part, next, _ := strings.Cut(rest, ".")
+		result.WriteString(trimLeadingZeros(part))
+		if next != "" {
 			result.WriteByte('.')
 		}
-		result.WriteString(trimLeadingZeros(part))
+		rest = next
 	}
 	if v.hasPre {
 		result.WriteString([]string{"a", "b", "rc"}[v.preTag])
@@ -153,15 +155,17 @@ func formatPEP440(v pep440Version) string {
 	}
 	if len(v.local) > 0 {
 		result.WriteByte('+')
-		for i, part := range v.local {
-			if i > 0 {
+		for rest := v.local; rest != ""; {
+			part, next := cutPEP440Local(rest)
+			if isDigits(part) {
+				result.WriteString(trimLeadingZeros(part))
+			} else {
+				result.WriteString(strings.ToLower(part))
+			}
+			if next != "" {
 				result.WriteByte('.')
 			}
-			if part.isNum {
-				result.WriteString(trimLeadingZeros(part.s))
-			} else {
-				result.WriteString(part.s)
-			}
+			rest = next
 		}
 	}
 	return result.String()
