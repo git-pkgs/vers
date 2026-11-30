@@ -133,6 +133,9 @@ func TestEcosystemComparatorsDoNotAllocate(t *testing.T) {
 		{name: "APK", compare: compareAPK, a: "1.2.3_rc1", b: "1.2.3"},
 		{name: "APK hash and revision", compare: compareAPK, a: "1.2.3a_p1~abc-r2", b: "1.2.3a_p1~abd-r1"},
 		{name: "APK invalid", compare: compareAPK, a: "1.2.3_bogus", b: "1.2.3"},
+		{name: "IntDot", compare: compareIntDot, a: "1.2.3", b: "1.2.4"},
+		{name: "IntDot uneven", compare: compareIntDot, a: "1.2.3.4.5.6.7.8.9", b: "1.2.3.4.5.6.7.8"},
+		{name: "IntDot suffix", compare: compareIntDot, a: "10.0.1-rc1", b: "9.9.9"},
 	}
 
 	for _, tt := range tests {

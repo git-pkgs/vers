@@ -622,20 +622,17 @@ func intDotPrefix(s string) string {
 
 func compareIntDot(a, b string) int {
 	a, b = intDotPrefix(a), intDotPrefix(b)
-	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
-	for i := 0; i < len(pa) || i < len(pb); i++ {
-		var va, vb string
-		if i < len(pa) {
-			va = pa[i]
-		}
-		if i < len(pb) {
-			vb = pb[i]
-		}
+	for {
+		va, restA, moreA := nextDotPart(a)
+		vb, restB, moreB := nextDotPart(b)
 		if c := cmpNumStr(va, vb); c != 0 {
 			return c
 		}
+		if !moreA && !moreB {
+			return 0
+		}
+		a, b = restA, restB
 	}
-	return 0
 }
 
 func compareOpenSSL(a, b string) int {
