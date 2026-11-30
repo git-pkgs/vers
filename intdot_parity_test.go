@@ -2,11 +2,6 @@ package vers
 
 import "testing"
 
-// intDotCorpus adds the IntDot cases to the shared parity corpus: leading
-// zeros, components past the 64-bit range, empty components from leading,
-// repeated and trailing dots, long and uneven component counts, and the
-// characters that end the numeric prefix (letters, separators, spaces and
-// non-ASCII digits).
 func intDotCorpus() []string {
 	return append(parityCorpus(),
 		"01.002", "1.02", "1.2.0", "1.2.00", "0001", "000", "0.0.0.0",
