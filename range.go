@@ -127,7 +127,7 @@ func pypiIntervalContains(interval Interval, version string) bool {
 			withoutPost.post = ""
 			withoutPost.hasDev = false
 			withoutPost.dev = ""
-			withoutPost.local = nil
+			withoutPost.local = ""
 			if candidate.hasPost && pep440VersionsEqual(withoutPost, bound, true) {
 				return false
 			}
@@ -143,7 +143,7 @@ func pypiIntervalContains(interval Interval, version string) bool {
 			withoutDev := candidate
 			withoutDev.hasDev = false
 			withoutDev.dev = ""
-			withoutDev.local = nil
+			withoutDev.local = ""
 			if candidate.hasDev && pep440VersionsEqual(withoutDev, bound, true) {
 				return false
 			}
@@ -163,11 +163,11 @@ func pep440SpecifierEqual(version, specifier string) bool {
 
 func pep440VersionsEqual(left, right pep440Version, ignoreLocal bool) bool {
 	if ignoreLocal {
-		left.local = nil
-		right.local = nil
+		left.local = ""
+		right.local = ""
 	}
 	return cmpNumStr(left.epoch, right.epoch) == 0 &&
-		cmpNumStrSlice(left.release, right.release) == 0 &&
+		compareDotNumbers(left.release, right.release) == 0 &&
 		cmpPEP440Pre(left, right) == 0 &&
 		cmpPEP440Post(left, right) == 0 &&
 		cmpPEP440Dev(left, right) == 0 &&
@@ -175,7 +175,7 @@ func pep440VersionsEqual(left, right pep440Version, ignoreLocal bool) bool {
 }
 
 func samePEP440Release(left, right pep440Version) bool {
-	return cmpNumStr(left.epoch, right.epoch) == 0 && cmpNumStrSlice(left.release, right.release) == 0
+	return cmpNumStr(left.epoch, right.epoch) == 0 && compareDotNumbers(left.release, right.release) == 0
 }
 
 // IsEmpty returns true if this range matches no versions.
