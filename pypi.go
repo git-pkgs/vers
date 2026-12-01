@@ -46,12 +46,8 @@ type pep440Version struct {
 	local   string
 }
 
-// Keep components as slices of the input. In particular, comparing versions
-// doesn't need to materialize lists of release or local components.
 func parsePEP440(s string) (pep440Version, bool) {
-	// The regexp uses Unicode case folding: for example it accepts a Kelvin
-	// sign in a local label. Preserve that behavior on the uncommon non-ASCII
-	// path, instead of approximating regexp's folding rules in the scanner.
+	// (?i) folds non-ASCII letters such as the Kelvin sign; keep the regexp for those.
 	if !isASCIIString(s) {
 		return parsePEP440Regexp(s)
 	}
