@@ -136,6 +136,8 @@ func TestEcosystemComparatorsDoNotAllocate(t *testing.T) {
 		{name: "IntDot", compare: compareIntDot, a: "1.2.3", b: "1.2.4"},
 		{name: "IntDot uneven", compare: compareIntDot, a: "1.2.3.4.5.6.7.8.9", b: "1.2.3.4.5.6.7.8"},
 		{name: "IntDot suffix", compare: compareIntDot, a: "10.0.1-rc1", b: "9.9.9"},
+		{name: "OpenSSL letter patch", compare: compareOpenSSL, a: "1.1.1w", b: "1.1.1k"},
+		{name: "OpenSSL prerelease", compare: compareOpenSSL, a: "1.1.1-alpha1", b: "1.1.1"},
 	}
 
 	for _, tt := range tests {
