@@ -670,19 +670,20 @@ type opensslVersion struct {
 
 func parseOpenSSLVersion(s string) (opensslVersion, bool) {
 	var v opensslVersion
-	parts := strings.SplitN(s, ".", 3) //nolint:mnd
-	if len(parts) != 3 || !isDigits(parts[0]) || !isDigits(parts[1]) {
+	major, rest, _ := nextDotPart(s)
+	minor, rest, _ := nextDotPart(rest)
+	if !isDigits(major) || !isDigits(minor) {
 		return v, false
 	}
 	i := 0
-	for i < len(parts[2]) && isASCIIDigit(parts[2][i]) {
+	for i < len(rest) && isASCIIDigit(rest[i]) {
 		i++
 	}
 	if i == 0 {
 		return v, false
 	}
-	v.core = [3]string{parts[0], parts[1], parts[2][:i]}
-	v.patch = parts[2][i:]
+	v.core = [3]string{major, minor, rest[:i]}
+	v.patch = rest[i:]
 	return v, true
 }
 
