@@ -653,6 +653,35 @@ func TestParseHexElixirAlias(t *testing.T) {
 	}
 }
 
+// Conan has no hyphen ranges. The npm tokenizer keeps "1 - 2" as one token,
+// and parseConanRange used to recurse on it until the stack overflowed.
+func TestParseConanHyphenIsAnError(t *testing.T) {
+	for _, input := range []string{
+		"1 - 2",
+		"1  - 2",
+		" 1 - 2 ",
+		">=1.0 1 - 2",
+		"1 - 2 <3",
+		"1 - 2 || >=3",
+		"1 - 2, include_prerelease",
+	} {
+		r, err := ParseNative(input, "conan")
+		if err == nil {
+			t.Errorf("ParseNative(%q, conan) = %v, want an error", input, r)
+		}
+	}
+
+	r, err := ParseNative(">=1.0 <2.0 || ^3.1", "conan")
+	if err != nil {
+		t.Fatalf("ParseNative(conan) error = %v", err)
+	}
+	for version, want := range map[string]bool{"1.5": true, "2.0": false, "3.2": true, "4.0": false} {
+		if got := r.Contains(version); got != want {
+			t.Errorf("Contains(%q) = %v, want %v", version, got, want)
+		}
+	}
+}
+
 func TestToVersString(t *testing.T) {
 	parser := NewParser()
 
