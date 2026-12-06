@@ -1293,6 +1293,10 @@ func (p *Parser) parseConanRange(s string) (*Range, error) {
 	if strings.Contains(s, " ") {
 		var result *Range
 		for _, part := range tokenizeNpmConstraints(s) {
+			// The npm tokenizer returns "1 - 2" whole; Conan has no hyphen ranges.
+			if part == s {
+				return nil, fmt.Errorf("invalid conan version range: %s", s)
+			}
 			r, err := p.parseConanRange(part)
 			if err != nil {
 				return nil, err
