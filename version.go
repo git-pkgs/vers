@@ -417,19 +417,38 @@ func consistentOrderFor(scheme string) func(version string) bool {
 			return ok && !isComposerBranchVersion(version)
 		}
 	case schemeMaven:
-		return isDotNumbers
+		return mavenOrderConsistent
 	default:
 		return nil
 	}
 }
 
-func isDotNumbers(s string) bool {
-	for part := range strings.SplitSeq(s, ".") {
-		if !isDigits(part) {
-			return false
-		}
+// mavenOrderConsistent accepts dotted numbers optionally followed by one
+// pre-release qualifier and its number, such as 1.2, 1.2-rc1 or 1.2.beta-3.
+// compareMaven is transitive over these. Other shapes are not: a missing
+// component equals a zero but not what a zero equals, so 1-rc, 1-rc.0 and
+// 1-rc5 form a cycle.
+func mavenOrderConsistent(version string) bool {
+	components := parseMavenVersion(version)
+	i := 0
+	for i < len(components) && components[i].isNumeric && !components[i].afterDash {
+		i++
 	}
-	return true
+	if i == 0 {
+		return false
+	}
+	if i == len(components) {
+		return true
+	}
+	order, known := getMavenQualifierOrder(components[i].qualifier)
+	if components[i].isNumeric || !known || order >= mavenQualifierOrder[""] {
+		return false
+	}
+	i++
+	if i < len(components) && components[i].isNumeric && components[i].afterDash {
+		i++
+	}
+	return i == len(components)
 }
 
 func compareDatetime(a, b string) int {
