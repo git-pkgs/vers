@@ -141,4 +141,7 @@ func TestParseLongVersionEnumeration(t *testing.T) {
 	if !r.Contains("2.1500") || r.Contains("2.1500.1") || r.Contains("3.0") {
 		t.Errorf("Contains gave wrong results for a %d-version enumeration", n)
 	}
+	if got, ok := r.MinimumVersion(); !ok || got != "2.0" {
+		t.Errorf("MinimumVersion() = (%q, %v), want (\"2.0\", true)", got, ok)
+	}
 }

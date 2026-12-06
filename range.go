@@ -25,6 +25,11 @@ func NewRange(intervals []Interval) *Range {
 
 // Contains checks if the range contains the given version.
 func (r *Range) Contains(version string) bool {
+	return r.contains(version, nil)
+}
+
+// contains tries first, one of r.Intervals, before scanning the rest.
+func (r *Range) contains(version string, first *Interval) bool {
 	scheme := canonicalScheme(r.Scheme)
 	cmp := compareFuncFor(r.Scheme)
 	if scheme == schemeBazel && !validVersionForScheme(version, scheme) {
@@ -52,24 +57,30 @@ func (r *Range) Contains(version string) bool {
 		}
 	}
 
-	// Check if version is in any interval
+	if first != nil && intervalContains(*first, version, scheme, cmp) {
+		return true
+	}
 	for _, interval := range r.Intervals {
-		contains := interval.containsCmp(version, cmp)
-		switch scheme {
-		case schemePyPI:
-			contains = pypiIntervalContains(interval, version)
-		case schemeComposer:
-			contains = composerIntervalContains(interval, version)
-		}
-		if contains && (scheme == schemeNPM || scheme == schemeCargo) && !semverIntervalAllowsPrerelease(interval, version) {
-			contains = false
-		}
-		if contains {
+		if intervalContains(interval, version, scheme, cmp) {
 			return true
 		}
 	}
 
 	return false
+}
+
+func intervalContains(interval Interval, version, scheme string, cmp func(a, b string) int) bool {
+	contains := interval.containsCmp(version, cmp)
+	switch scheme {
+	case schemePyPI:
+		contains = pypiIntervalContains(interval, version)
+	case schemeComposer:
+		contains = composerIntervalContains(interval, version)
+	}
+	if contains && (scheme == schemeNPM || scheme == schemeCargo) && !semverIntervalAllowsPrerelease(interval, version) {
+		contains = false
+	}
+	return contains
 }
 
 func composerIntervalContains(interval Interval, version string) bool {
@@ -249,7 +260,7 @@ func (r *Range) MinimumVersion() (string, bool) {
 	cmp := compareFuncFor(r.Scheme)
 	minimum := ""
 	found := false
-	for _, interval := range r.Intervals {
+	for i, interval := range r.Intervals {
 		if interval.isEmptyCmp(cmp) {
 			continue
 		}
@@ -258,7 +269,7 @@ func (r *Range) MinimumVersion() (string, bool) {
 		}
 		if interval.Max != "" && cmp(interval.Min, interval.Max) == 0 &&
 			interval.MinInclusive && interval.MaxInclusive &&
-			!r.Contains(interval.Min) {
+			!r.contains(interval.Min, &r.Intervals[i]) {
 			continue
 		}
 		if !found || cmp(interval.Min, minimum) < 0 {
