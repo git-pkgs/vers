@@ -12,9 +12,12 @@ import (
 
 var nginxRangeRegex = regexp.MustCompile(`^\d+(?:\.\d+)+-\d+(?:\.\d+)+$`)
 
-// Default limits, the same as the Ruby vers gem's.
+// Default limits. DefaultMaxLength and DefaultMaxConstraints match the Ruby
+// vers gem. Vers URIs get a larger length default because advisory data
+// often lists every affected version as its own constraint.
 const (
 	DefaultMaxLength      = 2048
+	DefaultMaxVersLength  = 1 << 20
 	DefaultMaxConstraints = 64
 )
 
@@ -28,9 +31,10 @@ var (
 
 // Parser handles parsing of vers URIs and native package manager syntax.
 //
-// MaxLength bounds the input to Parse and ParseNative in bytes, and
-// MaxConstraints bounds the constraints or clauses in one list. Zero means
-// the default.
+// MaxLength bounds the input to Parse and ParseNative in bytes; zero means
+// DefaultMaxVersLength for Parse and DefaultMaxLength for ParseNative.
+// MaxConstraints bounds the clauses in native range syntax that are
+// intersected or unioned one by one; zero means DefaultMaxConstraints.
 type Parser struct {
 	MaxLength      int
 	MaxConstraints int
@@ -38,19 +42,19 @@ type Parser struct {
 
 // NewParser creates a new Parser with the default limits.
 func NewParser() *Parser {
-	return &Parser{MaxLength: DefaultMaxLength, MaxConstraints: DefaultMaxConstraints}
+	return &Parser{}
 }
 
-func (p *Parser) checkLength(s string) error {
-	limit := cmp.Or(p.MaxLength, DefaultMaxLength)
+func (p *Parser) checkLength(s string, def int) error {
+	limit := cmp.Or(p.MaxLength, def)
 	if len(s) > limit {
 		return fmt.Errorf("%w (%d > %d)", ErrRangeTooLong, len(s), limit)
 	}
 	return nil
 }
 
-// checkConstraints bounds list sizes: intersecting or unioning each part
-// into the running range is quadratic in the number of parts.
+// checkConstraints bounds list sizes where intersecting or unioning each
+// part into the running range is quadratic in the number of parts.
 func (p *Parser) checkConstraints(n int) error {
 	limit := cmp.Or(p.MaxConstraints, DefaultMaxConstraints)
 	if n > limit {
@@ -61,7 +65,7 @@ func (p *Parser) checkConstraints(n int) error {
 
 // Parse parses a vers URI string into a Range.
 func (p *Parser) Parse(versURI string) (*Range, error) {
-	if err := p.checkLength(versURI); err != nil {
+	if err := p.checkLength(versURI, DefaultMaxVersLength); err != nil {
 		return nil, err
 	}
 	return p.parseVersURI(versURI, false)
@@ -198,7 +202,7 @@ func isLowerASCIIHex(c byte) bool {
 
 // ParseNative parses a native package manager version range into a Range.
 func (p *Parser) ParseNative(constraint string, scheme string) (*Range, error) {
-	if err := p.checkLength(constraint); err != nil {
+	if err := p.checkLength(constraint, DefaultMaxLength); err != nil {
 		return nil, err
 	}
 	r, err := p.parseNative(constraint, scheme)
@@ -387,9 +391,6 @@ func normalizeVersion(version, scheme string) string {
 
 func (p *Parser) parseConstraints(constraintsStr, scheme string) (*Range, error) {
 	parts := strings.Split(constraintsStr, "|")
-	if err := p.checkConstraints(len(parts)); err != nil {
-		return nil, err
-	}
 	var intervals []Interval
 	var exclusions []string
 
