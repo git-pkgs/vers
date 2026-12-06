@@ -1293,9 +1293,7 @@ func (p *Parser) parseConanRange(s string) (*Range, error) {
 	if strings.Contains(s, " ") {
 		var result *Range
 		for _, part := range tokenizeNpmConstraints(s) {
-			// The npm tokenizer keeps "1 - 2" as one token. Conan has no
-			// hyphen ranges, and parsing a token equal to the input would
-			// recurse until the stack overflows.
+			// The npm tokenizer returns "1 - 2" whole; Conan has no hyphen ranges.
 			if part == s {
 				return nil, fmt.Errorf("invalid conan version range: %s", s)
 			}

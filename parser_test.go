@@ -653,8 +653,6 @@ func TestParseHexElixirAlias(t *testing.T) {
 	}
 }
 
-// Conan has no hyphen ranges. The npm tokenizer keeps "1 - 2" as one token,
-// and parseConanRange used to recurse on it until the stack overflowed.
 func TestParseConanHyphenIsAnError(t *testing.T) {
 	for _, input := range []string{
 		"1 - 2",
