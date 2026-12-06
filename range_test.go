@@ -410,6 +410,28 @@ func TestIntersectUnsortedIntervals(t *testing.T) {
 	}
 }
 
+// These schemes' comparisons are not a consistent ordering for every pair
+// of valid versions.
+func TestIntersectInconsistentOrdering(t *testing.T) {
+	for _, tc := range []struct{ a, b, version string }{
+		{"vers:composer/2|10|15.x-dev", "vers:composer/15.x-dev", "15.x-dev"},
+		{"vers:maven/<1", "vers:maven/1.x|1-rc", "1-rc"},
+		{"vers:alpm/1-1|1", "vers:alpm/1-2", "1-2"},
+	} {
+		a, err := Parse(tc.a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := Parse(tc.b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !a.Intersect(b).Contains(tc.version) || !b.Intersect(a).Contains(tc.version) {
+			t.Errorf("intersection of %s and %s does not contain %s", tc.a, tc.b, tc.version)
+		}
+	}
+}
+
 func TestRangeExclude(t *testing.T) {
 	r := Unbounded().Exclude("1.5.0")
 

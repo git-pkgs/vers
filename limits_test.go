@@ -32,6 +32,11 @@ var constraintListCases = []struct {
 	{"pub", "pub", " ", func(i int) string { return fmt.Sprintf(">=%d.0.0", i) }},
 	{"hex or", "hex", " or ", func(i int) string { return fmt.Sprintf("== %d.0.0", i) }},
 	{"hex and", "hex", " and ", func(i int) string { return fmt.Sprintf("!= %d.0.0", i) }},
+	{"go", "go", ",", func(i int) string { return fmt.Sprintf(">=%d.0.0", i) }},
+	{"conan or", "conan", "||", func(i int) string { return fmt.Sprintf("%d.0", i) }},
+	{"conan and", "conan", " ", func(i int) string { return fmt.Sprintf(">%d.0", i) }},
+	{"openssl", "openssl", ",", func(i int) string { return fmt.Sprintf("3.0.%d", i) }},
+	{"nginx", "nginx", ",", func(i int) string { return fmt.Sprintf("1.0.%d", i) }},
 }
 
 func parseCase(p *Parser, scheme, input string) error {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -337,13 +336,17 @@ type constraintWithVersion struct {
 
 // sortConstraintsByVersion sorts constraints by their version in ascending order.
 func sortConstraintsByVersion(constraints []constraintWithVersion, scheme string) {
-	compare := compareFuncFor(scheme)
-	slices.SortFunc(constraints, func(a, b constraintWithVersion) int {
-		if order := compare(a.sortKey, b.sortKey); order != 0 {
-			return order
+	cmp := compareFuncFor(scheme)
+	// An exchange sort, because some schemes' comparisons are not a
+	// consistent ordering and a library sort would reorder their output.
+	for i := 0; i < len(constraints); i++ {
+		for j := i + 1; j < len(constraints); j++ {
+			order := cmp(constraints[i].sortKey, constraints[j].sortKey)
+			if order > 0 || (order == 0 && constraints[i].str > constraints[j].str) {
+				constraints[i], constraints[j] = constraints[j], constraints[i]
+			}
 		}
-		return strings.Compare(a.str, b.str)
-	})
+	}
 }
 
 var versMetaEncoder = strings.NewReplacer(
@@ -1154,6 +1157,9 @@ func (p *Parser) parseGoRange(s string) (*Range, error) {
 	// Go uses comma-separated constraints
 	if strings.Contains(s, ",") {
 		parts := strings.Split(s, ",")
+		if err := p.checkConstraints(len(parts)); err != nil {
+			return nil, err
+		}
 		var result *Range
 		for _, part := range parts {
 			constraint, err := parseConstraintWithScheme(strings.TrimSpace(part), schemeGo)
@@ -1283,8 +1289,12 @@ func (p *Parser) parseConanRange(s string) (*Range, error) {
 		return NewRange([]Interval{GreaterThanInterval("0.0.0", true)}), nil
 	}
 	if strings.Contains(s, "||") {
+		parts := strings.Split(s, "||")
+		if err := p.checkConstraints(len(parts)); err != nil {
+			return nil, err
+		}
 		var intervals, raw []Interval
-		for _, part := range strings.Split(s, "||") {
+		for _, part := range parts {
 			r, err := p.parseConanRange(part)
 			if err != nil {
 				return nil, err
@@ -1299,8 +1309,12 @@ func (p *Parser) parseConanRange(s string) (*Range, error) {
 		return &Range{Intervals: mergeIntervals(intervals, compareConan), RawConstraints: raw}, nil
 	}
 	if strings.Contains(s, " ") {
+		parts := tokenizeNpmConstraints(s)
+		if err := p.checkConstraints(len(parts)); err != nil {
+			return nil, err
+		}
 		var result *Range
-		for _, part := range tokenizeNpmConstraints(s) {
+		for _, part := range parts {
 			// The npm tokenizer returns "1 - 2" whole; Conan has no hyphen ranges.
 			if part == s {
 				return nil, fmt.Errorf("invalid conan version range: %s", s)
@@ -1358,6 +1372,9 @@ func (p *Parser) parseOpenSSLRange(s string) (*Range, error) {
 
 func (p *Parser) parseExactList(s, scheme string) (*Range, error) {
 	parts := strings.Split(s, ",")
+	if err := p.checkConstraints(len(parts)); err != nil {
+		return nil, err
+	}
 	intervals := make([]Interval, 0, len(parts))
 	for _, part := range parts {
 		version := strings.TrimSpace(part)
@@ -1376,8 +1393,12 @@ func (p *Parser) parseExactList(s, scheme string) (*Range, error) {
 func (p *Parser) parseNginxRange(s string) (*Range, error) {
 	s = strings.TrimSpace(s)
 	if strings.Contains(s, ",") {
+		parts := strings.Split(s, ",")
+		if err := p.checkConstraints(len(parts)); err != nil {
+			return nil, err
+		}
 		var intervals, raw []Interval
-		for _, part := range strings.Split(s, ",") {
+		for _, part := range parts {
 			r, err := p.parseNginxRange(part)
 			if err != nil {
 				return nil, err

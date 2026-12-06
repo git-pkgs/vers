@@ -698,6 +698,12 @@ func TestToVersString(t *testing.T) {
 			"maven",
 			"vers:maven/1|1.0",
 		},
+		{
+			"conan numeric and text versions",
+			NewRange([]Interval{ExactInterval("2"), ExactInterval("10"), ExactInterval("1a")}),
+			"conan",
+			"vers:conan/1a|2|10",
+		},
 		{"greater than", GreaterThan("1.0.0", true), "npm", "vers:npm/>=1.0.0"},
 		{"less than", LessThan("2.0.0", false), "npm", "vers:npm/<2.0.0"},
 		{
