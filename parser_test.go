@@ -337,6 +337,45 @@ func TestParseGemRange(t *testing.T) {
 	}
 }
 
+func TestGemCommaRequirementVersString(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"~> 1.2, >= 1.2.5", "vers:gem/>=1.2.5|<2"},
+		{"~> 1.2.3, ~> 1.2", "vers:gem/>=1.2.3|<1.3"},
+		{"= 1.2.3, >= 1.0", "vers:gem/1.2.3"},
+		{">= 1.0, >= 1.5, < 3, < 2", "vers:gem/>=1.5|<2"},
+		{"~> 1.2, != 1.2.7", "vers:gem/>=1.2|!=1.2.7|<2"},
+		{"~> 1.2, != 1.5", "vers:gem/>=1.2|!=1.5|<2"},
+		{">= 1.0, < 2.0", "vers:gem/>=1.0|<2.0"},
+		{"> 1.0, <= 2.0", "vers:gem/>1.0|<=2.0"},
+	}
+	versions := []string{"0.9", "1.0", "1.1", "1.2", "1.2.3", "1.2.5", "1.2.7", "1.2.9", "1.3", "1.5", "1.9", "2.0", "2.5", "3.0", "5.0.0"}
+
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			r, err := ParseNative(tt.input, "gem")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ToVersString(r, "gem")
+			if got != tt.want {
+				t.Errorf("ToVersString(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+			reparsed, err := Parse(got)
+			if err != nil {
+				t.Fatalf("Parse(%q): %v", got, err)
+			}
+			for _, v := range versions {
+				if reparsed.Contains(v) != r.Contains(v) {
+					t.Errorf("%q: Contains(%q) = %v after the round trip, %v before", got, v, reparsed.Contains(v), r.Contains(v))
+				}
+			}
+		})
+	}
+}
+
 func TestParsePypiRange(t *testing.T) {
 	tests := []struct {
 		name    string

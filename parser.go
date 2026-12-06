@@ -922,16 +922,22 @@ func (p *Parser) parseGemRange(s string) (*Range, error) {
 			return nil, err
 		}
 		var result *Range
+		rawBounds := map[string]string{}
 		for _, part := range parts {
 			r, err := p.parseGemRange(strings.TrimSpace(part))
 			if err != nil {
 				return nil, err
 			}
+			addRawBounds(rawBounds, r)
 			if result == nil {
 				result = r
 			} else {
 				result = result.Intersect(r)
 			}
+		}
+		if !result.IsEmpty() {
+			// Per-comparator constraints would serialize as a union.
+			result.RawConstraints = withRawBounds(result.Intervals, rawBounds)
 		}
 		return result, nil
 	}
@@ -944,6 +950,38 @@ func (p *Parser) parseGemRange(s string) (*Range, error) {
 
 	// Standard constraint
 	return p.parseNativeConstraints(s, schemeGem)
+}
+
+// addRawBounds records each bound a range's raw constraints spell differently
+// from its intervals, such as the "2" a "~> 1.2" interval holds as "2.a".
+func addRawBounds(bounds map[string]string, r *Range) {
+	if len(r.RawConstraints) != len(r.Intervals) {
+		return
+	}
+	for i, iv := range r.Intervals {
+		raw := r.RawConstraints[i]
+		if iv.Min != raw.Min {
+			bounds[iv.Min] = raw.Min
+		}
+		if iv.Max != raw.Max {
+			bounds[iv.Max] = raw.Max
+		}
+	}
+}
+
+// withRawBounds returns the intervals with their bounds spelled as in bounds.
+func withRawBounds(intervals []Interval, bounds map[string]string) []Interval {
+	out := make([]Interval, len(intervals))
+	for i, iv := range intervals {
+		if raw, ok := bounds[iv.Min]; ok {
+			iv.Min = raw
+		}
+		if raw, ok := bounds[iv.Max]; ok {
+			iv.Max = raw
+		}
+		out[i] = iv
+	}
+	return out
 }
 
 func (p *Parser) parseGemPessimisticRange(version string) (*Range, error) {
