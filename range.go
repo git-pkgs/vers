@@ -333,8 +333,6 @@ func (r *Range) UnionChecked(other *Range) (*Range, error) {
 	return r.Union(other), nil
 }
 
-// Intersect returns a new Range that is the intersection of this range and
-// another. The operands are assumed to use compatible schemes; use
 func intersectIntervals(left, right []Interval, cmp func(a, b string) int) []Interval {
 	left = mergeIntervals(left, cmp)
 	right = mergeIntervals(right, cmp)
@@ -355,6 +353,8 @@ func intersectIntervals(left, right []Interval, cmp func(a, b string) int) []Int
 	return result
 }
 
+// Intersect returns a new Range that is the intersection of this range and
+// another. The operands are assumed to use compatible schemes; use
 // IntersectChecked to have that verified.
 func (r *Range) Intersect(other *Range) *Range {
 	left, right := rangesWithCommonScheme(r, other)
