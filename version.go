@@ -392,6 +392,46 @@ func compareFuncFor(scheme string) func(a, b string) int {
 	}
 }
 
+// consistentOrderFor returns a test for the versions that compareFuncFor's
+// comparison orders consistently: it compares them by a parsed key alone,
+// so it is transitive over any set of them. It returns nil for schemes
+// with no such test. Versions that fail it reach fallback comparisons that
+// can order three versions in a cycle.
+func consistentOrderFor(scheme string) func(version string) bool {
+	switch scheme {
+	case schemeDeb, schemeDebian, schemeGem, schemeRubyGems, schemeNuGet:
+		return func(string) bool { return true }
+	case schemeSemVer, schemeHex, schemeElixir, schemeNginx, schemeNPM:
+		return func(version string) bool {
+			_, ok := parseSemverValue(strings.TrimSpace(version))
+			return ok
+		}
+	case schemePyPI:
+		return func(version string) bool {
+			_, ok := parsePEP440(version)
+			return ok
+		}
+	case schemeComposer:
+		return func(version string) bool {
+			_, ok := parseComposerVersion(version)
+			return ok && !isComposerBranchVersion(version)
+		}
+	case schemeMaven:
+		return isDotNumbers
+	default:
+		return nil
+	}
+}
+
+func isDotNumbers(s string) bool {
+	for part := range strings.SplitSeq(s, ".") {
+		if !isDigits(part) {
+			return false
+		}
+	}
+	return true
+}
+
 func compareDatetime(a, b string) int {
 	ta, errA := time.Parse(time.RFC3339Nano, a)
 	tb, errB := time.Parse(time.RFC3339Nano, b)

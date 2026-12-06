@@ -2,6 +2,7 @@ package vers
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -344,6 +345,101 @@ func (r *Range) UnionChecked(other *Range) (*Range, error) {
 	return r.Union(other), nil
 }
 
+// intersectPairs returns each non-empty intersection of a left interval
+// with a right interval, in left-then-right order.
+func intersectPairs(left, right []Interval, scheme string) []Interval {
+	cmp := compareFuncFor(scheme)
+	if result, ok := intersectByLookup(left, right, scheme); ok {
+		return result
+	}
+	// Every pair is compared, because some schemes' comparisons are not a
+	// consistent ordering and a walk over sorted lists would miss overlaps.
+	var result []Interval
+	for _, i1 := range left {
+		for _, i2 := range right {
+			result = appendIntersection(result, i1, i2, cmp)
+		}
+	}
+	return result
+}
+
+func appendIntersection(result []Interval, a, b Interval, cmp func(a, b string) int) []Interval {
+	if intersection := a.intersectCmp(b, cmp); !intersection.isEmptyCmp(cmp) {
+		return append(result, intersection)
+	}
+	return result
+}
+
+func (i Interval) isExact() bool {
+	return i.Min != "" && i.Min == i.Max && i.MinInclusive && i.MaxInclusive
+}
+
+// intersectByLookup returns what the pairwise loop in intersectPairs
+// returns, finding each single-version interval's matches among the right
+// side's single versions by binary search. It reports false unless both
+// sides hold many single versions that the scheme orders consistently.
+func intersectByLookup(left, right []Interval, scheme string) ([]Interval, bool) {
+	consistent := consistentOrderFor(scheme)
+	if consistent == nil || len(left) <= exchangeSortMax || len(right) <= exchangeSortMax {
+		return nil, false
+	}
+	var exact, other []int
+	for j, iv := range right {
+		switch {
+		case !iv.isExact():
+			other = append(other, j)
+		case consistent(iv.Min):
+			exact = append(exact, j)
+		default:
+			return nil, false
+		}
+	}
+	leftExact := 0
+	for _, iv := range left {
+		if !iv.isExact() {
+			continue
+		}
+		if !consistent(iv.Min) {
+			return nil, false
+		}
+		leftExact++
+	}
+	if leftExact <= exchangeSortMax || len(exact) <= exchangeSortMax {
+		return nil, false
+	}
+
+	cmp := compareFuncFor(scheme)
+	slices.SortStableFunc(exact, func(x, y int) int {
+		return cmp(right[x].Min, right[y].Min)
+	})
+
+	var result []Interval
+	var candidates []int
+	for _, a := range left {
+		if !a.isExact() {
+			for _, b := range right {
+				result = appendIntersection(result, a, b, cmp)
+			}
+			continue
+		}
+		candidates = append(candidates[:0], other...)
+		start, _ := slices.BinarySearchFunc(exact, a.Min, func(j int, version string) int {
+			return cmp(right[j].Min, version)
+		})
+		for _, j := range exact[start:] {
+			if cmp(right[j].Min, a.Min) != 0 {
+				break
+			}
+			candidates = append(candidates, j)
+		}
+		slices.Sort(candidates)
+		for _, j := range candidates {
+			result = appendIntersection(result, a, right[j], cmp)
+		}
+	}
+	return result, true
+}
+
 // Intersect returns a new Range that is the intersection of this range and
 // another. The operands are assumed to use compatible schemes; use
 // IntersectChecked to have that verified.
@@ -374,19 +470,7 @@ func (r *Range) Intersect(other *Range) *Range {
 
 	cmp := compareFuncFor(left.Scheme)
 
-	// Every pair is compared, because some schemes' comparisons are not a
-	// consistent ordering and a walk over sorted lists would miss overlaps.
-	var result []Interval
-	for _, i1 := range left.Intervals {
-		for _, i2 := range right.Intervals {
-			intersection := i1.intersectCmp(i2, cmp)
-			if !intersection.isEmptyCmp(cmp) {
-				result = append(result, intersection)
-			}
-		}
-	}
-
-	merged := mergeIntervals(result, cmp)
+	merged := mergeIntervals(intersectPairs(left.Intervals, right.Intervals, left.Scheme), cmp)
 
 	// Combine exclusions (union of exclusions for intersection)
 	exclusions := make([]string, 0, len(left.Exclusions)+len(right.Exclusions))

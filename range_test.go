@@ -1,6 +1,7 @@
 package vers
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -429,6 +430,72 @@ func TestIntersectInconsistentOrdering(t *testing.T) {
 		if !a.Intersect(b).Contains(tc.version) || !b.Intersect(a).Contains(tc.version) {
 			t.Errorf("intersection of %s and %s does not contain %s", tc.a, tc.b, tc.version)
 		}
+	}
+}
+
+// Long lists of single versions are intersected by lookup when the scheme
+// orders every version consistently, and pair by pair otherwise. A dev
+// branch or an ALPM version without a release makes the order inconsistent.
+func TestIntersectLongVersionLists(t *testing.T) {
+	list := func(format string) string {
+		return joinN(100, "|", func(i int) string { return fmt.Sprintf(format, i) })
+	}
+	for _, tc := range []struct {
+		name, left, right string
+		want              map[string]bool
+	}{
+		{
+			"lookup",
+			"vers:composer/" + list("3.%d") + "|2|10",
+			"vers:composer/" + list("4.%d") + "|3.7.0|3.8|>=3.95",
+			map[string]bool{"3.7": true, "3.7.0": true, "3.8": true, "3.96": true, "3.9": false, "4.1": false, "2": false},
+		},
+		{
+			"composer dev branch",
+			"vers:composer/" + list("3.%d") + "|2|10|15.x-dev",
+			"vers:composer/15.x-dev|" + list("4.%d") + "|3.7.0|3.8",
+			map[string]bool{"15.x-dev": true, "3.7": true, "3.8": true, "3.9": false, "4.1": false, "10": false},
+		},
+		{
+			"alpm version without a release",
+			"vers:alpm/1-3|" + list("1%03d"),
+			"vers:alpm/1|1-1|1-2|" + list("2%03d"),
+			map[string]bool{"1-3": true, "1000": false, "2000": false},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			left, err := Parse(tc.left)
+			if err != nil {
+				t.Fatal(err)
+			}
+			right, err := Parse(tc.right)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range []*Range{left.Intersect(right), right.Intersect(left)} {
+				for version, want := range tc.want {
+					if got := r.Contains(version); got != want {
+						t.Errorf("Contains(%q) = %v, want %v", version, got, want)
+					}
+				}
+			}
+		})
+	}
+}
+
+// Conan orders 10, 1a and 2 in a cycle, and a serialized range pairs
+// neighbouring bounds when it is parsed again.
+func TestLongInconsistentRangeRoundTrips(t *testing.T) {
+	r, err := Parse("vers:conan/10|>=1a|" + joinN(62, "|", func(i int) string { return fmt.Sprintf("%d", 100+i) }) + "|<2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Parse(ToVersString(r, "conan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Contains("0") || !again.Contains("0") {
+		t.Errorf("Contains(\"0\") = %v, after a round trip %v, want true for both", r.Contains("0"), again.Contains("0"))
 	}
 }
 

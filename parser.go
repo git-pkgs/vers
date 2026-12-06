@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -334,9 +335,36 @@ type constraintWithVersion struct {
 	sortKey string
 }
 
+// Lists up to this size always take the quadratic sort and pairwise
+// intersection. Longer ones take the faster paths when consistentOrderFor
+// accepts every version, which gives the same result.
+const exchangeSortMax = DefaultMaxConstraints
+
+func sortKeysConsistent(constraints []constraintWithVersion, scheme string) bool {
+	consistent := consistentOrderFor(scheme)
+	if consistent == nil {
+		return false
+	}
+	for _, c := range constraints {
+		if !consistent(c.sortKey) {
+			return false
+		}
+	}
+	return true
+}
+
 // sortConstraintsByVersion sorts constraints by their version in ascending order.
 func sortConstraintsByVersion(constraints []constraintWithVersion, scheme string) {
 	cmp := compareFuncFor(scheme)
+	if len(constraints) > exchangeSortMax && sortKeysConsistent(constraints, scheme) {
+		slices.SortFunc(constraints, func(a, b constraintWithVersion) int {
+			if order := cmp(a.sortKey, b.sortKey); order != 0 {
+				return order
+			}
+			return strings.Compare(a.str, b.str)
+		})
+		return
+	}
 	// An exchange sort, because some schemes' comparisons are not a
 	// consistent ordering and a library sort would reorder their output.
 	for i := 0; i < len(constraints); i++ {
