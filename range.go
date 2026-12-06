@@ -335,6 +335,26 @@ func (r *Range) UnionChecked(other *Range) (*Range, error) {
 
 // Intersect returns a new Range that is the intersection of this range and
 // another. The operands are assumed to use compatible schemes; use
+func intersectIntervals(left, right []Interval, cmp func(a, b string) int) []Interval {
+	left = mergeIntervals(left, cmp)
+	right = mergeIntervals(right, cmp)
+	var result []Interval
+	for len(left) > 0 && len(right) > 0 {
+		a, b := left[0], right[0]
+		if overlap := a.intersectCmp(b, cmp); !overlap.isEmptyCmp(cmp) {
+			result = append(result, overlap)
+		}
+
+		// Only the interval ending later can overlap the next interval.
+		if b.Max == "" || (a.Max != "" && cmp(a.Max, b.Max) <= 0) {
+			left = left[1:]
+		} else {
+			right = right[1:]
+		}
+	}
+	return result
+}
+
 // IntersectChecked to have that verified.
 func (r *Range) Intersect(other *Range) *Range {
 	left, right := rangesWithCommonScheme(r, other)
@@ -363,19 +383,7 @@ func (r *Range) Intersect(other *Range) *Range {
 
 	cmp := compareFuncFor(left.Scheme)
 
-	// Intersect each pair of intervals
-	var result []Interval
-	for _, i1 := range left.Intervals {
-		for _, i2 := range right.Intervals {
-			intersection := i1.intersectCmp(i2, cmp)
-			if !intersection.isEmptyCmp(cmp) {
-				result = append(result, intersection)
-			}
-		}
-	}
-
-	// Merge overlapping intervals
-	merged := mergeIntervals(result, cmp)
+	merged := intersectIntervals(left.Intervals, right.Intervals, cmp)
 
 	// Combine exclusions (union of exclusions for intersection)
 	exclusions := make([]string, 0, len(left.Exclusions)+len(right.Exclusions))

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -33,8 +34,8 @@ var (
 //
 // MaxLength bounds the input to Parse and ParseNative in bytes; zero means
 // DefaultMaxVersLength for Parse and DefaultMaxLength for ParseNative.
-// MaxConstraints bounds the clauses in native range syntax that are
-// intersected or unioned one by one; zero means DefaultMaxConstraints.
+// MaxConstraints bounds the number of clauses in a list. With zero, Parse
+// has no clause limit and ParseNative uses DefaultMaxConstraints.
 type Parser struct {
 	MaxLength      int
 	MaxConstraints int
@@ -53,8 +54,6 @@ func (p *Parser) checkLength(s string, def int) error {
 	return nil
 }
 
-// checkConstraints bounds list sizes where intersecting or unioning each
-// part into the running range is quadratic in the number of parts.
 func (p *Parser) checkConstraints(n int) error {
 	limit := cmp.Or(p.MaxConstraints, DefaultMaxConstraints)
 	if n > limit {
@@ -100,11 +99,16 @@ func (p *Parser) parseVersURI(versURI string, requireCanonicalOrder bool) (*Rang
 		r.Scheme = scheme
 		return r, nil
 	}
+	if p.MaxConstraints != 0 {
+		if err := p.checkConstraints(strings.Count(constraintsStr, "|") + 1); err != nil {
+			return nil, err
+		}
+	}
 	if err := validateVersConstraints(constraintsStr, scheme, requireCanonicalOrder); err != nil {
 		return nil, err
 	}
 
-	return p.parseConstraints(constraintsStr, scheme)
+	return parseConstraints(constraintsStr, scheme)
 }
 
 func validateVersConstraints(constraints, scheme string, requireCanonicalOrder bool) error {
@@ -120,7 +124,7 @@ func validateVersConstraints(constraints, scheme string, requireCanonicalOrder b
 
 	var previous *Constraint
 	previousRaw := ""
-	for _, raw := range strings.Split(constraints, "|") {
+	for raw := range strings.SplitSeq(constraints, "|") {
 		if requireCanonicalOrder && len(raw) > 0 && raw[0] == '=' {
 			return fmt.Errorf("non-canonical VERS: explicit equality comparator is not permitted")
 		}
@@ -245,7 +249,7 @@ func (p *Parser) parseNative(constraint string, scheme string) (*Range, error) {
 	case schemeNginx:
 		return p.parseNginxRange(constraint)
 	default:
-		return p.parseConstraints(constraint, scheme)
+		return p.parseNativeConstraints(constraint, scheme)
 	}
 }
 
@@ -333,16 +337,13 @@ type constraintWithVersion struct {
 
 // sortConstraintsByVersion sorts constraints by their version in ascending order.
 func sortConstraintsByVersion(constraints []constraintWithVersion, scheme string) {
-	cmp := compareFuncFor(scheme)
-	// Simple bubble sort to avoid import
-	for i := 0; i < len(constraints); i++ {
-		for j := i + 1; j < len(constraints); j++ {
-			order := cmp(constraints[i].sortKey, constraints[j].sortKey)
-			if order > 0 || (order == 0 && constraints[i].str > constraints[j].str) {
-				constraints[i], constraints[j] = constraints[j], constraints[i]
-			}
+	compare := compareFuncFor(scheme)
+	slices.SortFunc(constraints, func(a, b constraintWithVersion) int {
+		if order := compare(a.sortKey, b.sortKey); order != 0 {
+			return order
 		}
-	}
+		return strings.Compare(a.str, b.str)
+	})
 }
 
 var versMetaEncoder = strings.NewReplacer(
@@ -389,12 +390,18 @@ func normalizeVersion(version, scheme string) string {
 	return version
 }
 
-func (p *Parser) parseConstraints(constraintsStr, scheme string) (*Range, error) {
-	parts := strings.Split(constraintsStr, "|")
+func (p *Parser) parseNativeConstraints(constraintsStr, scheme string) (*Range, error) {
+	if err := p.checkConstraints(strings.Count(constraintsStr, "|") + 1); err != nil {
+		return nil, err
+	}
+	return parseConstraints(constraintsStr, scheme)
+}
+
+func parseConstraints(constraintsStr, scheme string) (*Range, error) {
 	var intervals []Interval
 	var exclusions []string
 
-	for _, part := range parts {
+	for part := range strings.SplitSeq(constraintsStr, "|") {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
@@ -895,7 +902,7 @@ func (p *Parser) parseGemRange(s string) (*Range, error) {
 	}
 
 	// Standard constraint
-	return p.parseConstraints(s, schemeGem)
+	return p.parseNativeConstraints(s, schemeGem)
 }
 
 func (p *Parser) parseGemPessimisticRange(version string) (*Range, error) {
@@ -999,7 +1006,7 @@ func (p *Parser) parsePypiRange(s string) (*Range, error) {
 		s = "=" + strings.TrimSpace(s[2:])
 	}
 
-	return p.parseConstraints(s, schemePyPI)
+	return p.parseNativeConstraints(s, schemePyPI)
 }
 
 func parsePypiPrefixRange(version string, exclude bool) (*Range, error) {
@@ -1067,7 +1074,7 @@ func (p *Parser) parseMavenRange(s string) (*Range, error) {
 		}), nil
 	}
 
-	return p.parseConstraints(s, schemeMaven)
+	return p.parseNativeConstraints(s, schemeMaven)
 }
 
 func (p *Parser) parseBracketRange(s string) (*Range, error) {
@@ -1167,7 +1174,7 @@ func (p *Parser) parseGoRange(s string) (*Range, error) {
 		return result, nil
 	}
 
-	return p.parseConstraints(s, schemeGo)
+	return p.parseNativeConstraints(s, schemeGo)
 }
 
 // hex/elixir: ~> 1.2.3, >= 1.0.0 and < 2.0.0, ~> 1.0 or ~> 2.0
@@ -1258,12 +1265,12 @@ func (p *Parser) parseDebianRange(s string) (*Range, error) {
 	// Convert Debian operators to standard
 	s = strings.ReplaceAll(s, ">>", ">")
 	s = strings.ReplaceAll(s, "<<", "<")
-	return p.parseConstraints(s, schemeDeb)
+	return p.parseNativeConstraints(s, schemeDeb)
 }
 
 // rpm: >= 1.0, <= 2.0
 func (p *Parser) parseRpmRange(s string) (*Range, error) {
-	return p.parseConstraints(s, schemeRPM)
+	return p.parseNativeConstraints(s, schemeRPM)
 }
 
 // conan: >1 <2, ~1.2, ^1.2.3, ||
@@ -1320,7 +1327,7 @@ func (p *Parser) parseConanRange(s string) (*Range, error) {
 		}
 		return NewRange([]Interval{NewInterval(version, upper, true, false)}), nil
 	}
-	return p.parseConstraints(s, schemeConan)
+	return p.parseNativeConstraints(s, schemeConan)
 }
 
 func conanUpperBound(version string, operator byte) (string, error) {
@@ -1400,5 +1407,5 @@ func (p *Parser) parseNginxRange(s string) (*Range, error) {
 		parts := strings.SplitN(s, "-", 2) //nolint:mnd
 		return NewRange([]Interval{NewInterval(parts[0], parts[1], true, true)}), nil
 	}
-	return p.parseConstraints(s, schemeNginx)
+	return p.parseNativeConstraints(s, schemeNginx)
 }

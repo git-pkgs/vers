@@ -1,6 +1,9 @@
 package vers
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestRangeContains(t *testing.T) {
 	tests := []struct {
@@ -387,6 +390,23 @@ func TestRangeIntersect(t *testing.T) {
 				t.Errorf("Intersect().Contains(%q) = %v, want %v", tt.version, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestIntersectUnsortedIntervals(t *testing.T) {
+	left, err := Parse("vers:maven/>2.10|2.8|<2.2|2.8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, err := Parse("vers:maven/>=2.8|<=2.10|2.1|2.2|2.11")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Interval{ExactInterval("2.1"), ExactInterval("2.8"), ExactInterval("2.11")}
+	for _, r := range []*Range{left.Intersect(right), right.Intersect(left)} {
+		if !slices.Equal(r.Intervals, want) {
+			t.Errorf("intersection = %v, want %v", r.Intervals, want)
+		}
 	}
 }
 

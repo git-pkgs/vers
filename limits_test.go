@@ -15,14 +15,13 @@ func joinN(n int, sep string, item func(int) string) string {
 	return strings.Join(parts, sep)
 }
 
-// Every native list the parsers combine part by part, at the default limit
-// and one above it.
 var constraintListCases = []struct {
 	name   string
 	scheme string
 	sep    string
 	item   func(int) string
 }{
+	{"generic", "generic", "|", func(i int) string { return fmt.Sprintf("!=%d.0", i) }},
 	{"npm or", "npm", " || ", func(i int) string { return fmt.Sprintf("%d.0.0", i) }},
 	{"npm and", "npm", " ", func(i int) string { return fmt.Sprintf(">=%d.0.0", i) }},
 	{"gem", "gem", ",", func(i int) string { return fmt.Sprintf("!= %d.0", i) }},
@@ -61,6 +60,19 @@ func TestConstraintLimit(t *testing.T) {
 				t.Errorf("MaxConstraints %d: %v", DefaultMaxConstraints+1, err)
 			}
 		})
+	}
+}
+
+func TestExplicitConstraintLimit(t *testing.T) {
+	p := &Parser{MaxConstraints: 2}
+	if _, err := p.Parse("vers:maven/1|2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Parse("vers:maven/1|2|3"); !errors.Is(err, ErrTooManyConstraints) {
+		t.Fatalf("Parse returned %v, want ErrTooManyConstraints", err)
+	}
+	if _, err := p.ParseNative(">=1,!=2|!=3|!=4", "pypi"); !errors.Is(err, ErrTooManyConstraints) {
+		t.Fatalf("ParseNative returned %v, want ErrTooManyConstraints", err)
 	}
 }
 
@@ -113,9 +125,13 @@ func TestPackageFunctionsUseDefaultLimits(t *testing.T) {
 // thousands of entries.
 func TestParseLongVersionEnumeration(t *testing.T) {
 	const n = 3000
-	r, err := Parse("vers:maven/" + joinN(n, "|", func(i int) string { return fmt.Sprintf("=2.%d", i) }))
+	r, err := Parse("vers:maven/" + joinN(n, "|", func(i int) string { return fmt.Sprintf("=2.%d", n-1-i) }))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
+	}
+	want := "vers:maven/" + joinN(n, "|", func(i int) string { return fmt.Sprintf("2.%d", i) })
+	if got := ToVersString(r, "maven"); got != want {
+		t.Fatal("serialized versions are out of order or missing")
 	}
 	if !r.Contains("2.1500") || r.Contains("2.1500.1") || r.Contains("3.0") {
 		t.Errorf("Contains gave wrong results for a %d-version enumeration", n)
