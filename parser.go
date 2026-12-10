@@ -1074,7 +1074,7 @@ func (p *Parser) parseMavenRange(s string) (*Range, error) {
 			}
 			intervals = append(intervals, r.Intervals...)
 		}
-		return &Range{Intervals: mergeIntervals(intervals, compareMaven), RawConstraints: intervals}, nil
+		return NewRange(mergeIntervals(intervals, compareMaven)), nil
 	}
 
 	// Simple version (minimum version in Maven)
@@ -1140,8 +1140,11 @@ func splitBracketRanges(s string) ([]string, error) {
 	}
 }
 
-// nuget: same as maven
+// nuget: same as maven, but NuGet has no union syntax, so a single range only
 func (p *Parser) parseNugetRange(s string) (*Range, error) {
+	if sets, err := splitBracketRanges(strings.TrimSpace(s)); err == nil && len(sets) > 1 {
+		return nil, fmt.Errorf("invalid nuget range: a list of ranges is not supported: %s", s)
+	}
 	return p.parseMavenRange(s)
 }
 

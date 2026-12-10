@@ -445,6 +445,9 @@ func TestParseMavenRangeUnionVersString(t *testing.T) {
 	}{
 		{"[1.0,2.0],[3.0,4.0]", "vers:maven/>=1.0|<=2.0|>=3.0|<=4.0"},
 		{"(,1.0],[1.2,)", "vers:maven/<=1.0|>=1.2"},
+		{"[1.0,3.0],[2.0,4.0]", "vers:maven/>=1.0|<=4.0"},
+		{"[1.0,2.0],[1.5]", "vers:maven/>=1.0|<=2.0"},
+		{"[1.0,2.0],[,]", "vers:maven/*"},
 	}
 
 	for _, tt := range tests {
@@ -497,6 +500,12 @@ func TestParseNugetRange(t *testing.T) {
 				t.Errorf("Contains(%q) = %v, want %v", tt.version, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseNugetRangeRejectsUnion(t *testing.T) {
+	if _, err := ParseNative("[1.0,2.0],[3.0,4.0]", "nuget"); err == nil {
+		t.Error("ParseNative([1.0,2.0],[3.0,4.0], nuget) error = nil, want an error")
 	}
 }
 
