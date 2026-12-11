@@ -18,7 +18,7 @@ var nginxRangeRegex = regexp.MustCompile(`^\d+(?:\.\d+)+-\d+(?:\.\d+)+$`)
 // often lists every affected version as its own constraint.
 const (
 	DefaultMaxLength      = 2048
-	DefaultMaxVersLength  = 1 << 20
+	DefaultMaxVersLength  = 1 << 16
 	DefaultMaxConstraints = 64
 )
 
@@ -487,9 +487,19 @@ func intersectConsecutiveIntervals(intervals []Interval, scheme string) *Range {
 	cmp := compareFuncFor(scheme)
 
 	var resultIntervals []Interval
+	// A repeated version adds nothing to the union, and Intersect compares
+	// every copy on one side with every copy on the other.
+	seenExact := make(map[string]struct{})
 	i := 0
 	for i < len(intervals) {
 		current := intervals[i]
+		if current.isExact() {
+			if _, seen := seenExact[current.Min]; seen {
+				i++
+				continue
+			}
+			seenExact[current.Min] = struct{}{}
+		}
 
 		// Check if current and next can be intersected to form a bounded range
 		if i+1 < len(intervals) {

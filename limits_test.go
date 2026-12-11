@@ -126,6 +126,25 @@ func TestPackageFunctionsUseDefaultLimits(t *testing.T) {
 	}
 }
 
+func TestParseDropsRepeatedVersions(t *testing.T) {
+	const n = 3000
+	r, err := Parse("vers:maven/2|>=1|" + joinN(n, "|", func(int) string { return "2" }) + "|<3|5")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if got, want := ToVersString(r, "maven"), "vers:maven/>=1|2|<3|5"; got != want {
+		t.Errorf("ToVersString = %s, want %s", got, want)
+	}
+	for version, want := range map[string]bool{"0.5": true, "2": true, "4": true, "5": true} {
+		if got := r.Contains(version); got != want {
+			t.Errorf("Contains(%q) = %v, want %v", version, got, want)
+		}
+	}
+	if got := len(r.Intersect(r).Intervals); got != 1 {
+		t.Errorf("self-intersection has %d intervals, want 1", got)
+	}
+}
+
 // OSV advisories list affected versions one by one; the largest have
 // thousands of entries.
 func TestParseLongVersionEnumeration(t *testing.T) {
