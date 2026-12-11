@@ -29,14 +29,13 @@ func ParseConstraintWithScheme(s, scheme string) (*Constraint, error) {
 }
 
 // parseConstraintWithScheme parses a constraint with scheme-specific handling.
-// For Go/golang and Bazel schemes, the v prefix is preserved.
+// A leading v is dropped only where the scheme compares the version equal
+// without it; see trimVPrefixForScheme.
 func parseConstraintWithScheme(s, scheme string) (*Constraint, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return nil, fmt.Errorf("empty constraint")
 	}
-
-	preserveVPrefix := scheme == schemeGo || scheme == schemeGolang || scheme == schemeBazel
 
 	operator := constraintOperator(s)
 	if operator != "" {
@@ -47,9 +46,7 @@ func parseConstraintWithScheme(s, scheme string) (*Constraint, error) {
 		if decoded, err := url.PathUnescape(version); err == nil {
 			version = decoded
 		}
-		if !preserveVPrefix {
-			version = stripVPrefix(version)
-		}
+		version = trimVPrefixForScheme(version, scheme)
 		return &Constraint{Operator: operator, Version: version, Scheme: scheme}, nil
 	}
 
@@ -58,9 +55,7 @@ func parseConstraintWithScheme(s, scheme string) (*Constraint, error) {
 	if decoded, err := url.PathUnescape(version); err == nil {
 		version = decoded
 	}
-	if !preserveVPrefix {
-		version = stripVPrefix(version)
-	}
+	version = trimVPrefixForScheme(version, scheme)
 	return &Constraint{Operator: "=", Version: version, Scheme: scheme}, nil
 }
 
@@ -78,6 +73,23 @@ func constraintOperator(s string) string {
 		}
 	}
 	return ""
+}
+
+// trimVPrefixForScheme drops a leading 'v' or 'V' from a constraint version
+// only when the scheme's comparison treats the version the same with or
+// without it. Versions passed to Contains keep their prefix, so a bound that
+// lost a prefix the scheme orders on (rpm's v1.11.1-8.oe1 sorts below
+// 1.11.1-8.oe1) would no longer match them. Go and Bazel versions always
+// keep the prefix.
+func trimVPrefixForScheme(version, scheme string) string {
+	if scheme == schemeGo || scheme == schemeGolang || scheme == schemeBazel {
+		return version
+	}
+	stripped := stripVPrefix(version)
+	if stripped == version || CompareWithScheme(version, stripped, scheme) != 0 {
+		return version
+	}
+	return stripped
 }
 
 // stripVPrefix removes a leading 'v' or 'V' from version strings.
