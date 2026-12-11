@@ -6,15 +6,19 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 var nginxRangeRegex = regexp.MustCompile(`^\d+(?:\.\d+)+-\d+(?:\.\d+)+$`)
 
-// Default limits, the same as the Ruby vers gem's.
+// Default limits. DefaultMaxLength and DefaultMaxConstraints match the Ruby
+// vers gem. Vers URIs get a larger length default because advisory data
+// often lists every affected version as its own constraint.
 const (
 	DefaultMaxLength      = 2048
+	DefaultMaxVersLength  = 1 << 16
 	DefaultMaxConstraints = 64
 )
 
@@ -28,9 +32,10 @@ var (
 
 // Parser handles parsing of vers URIs and native package manager syntax.
 //
-// MaxLength bounds the input to Parse and ParseNative in bytes, and
-// MaxConstraints bounds the constraints or clauses in one list. Zero means
-// the default.
+// MaxLength bounds the input to Parse and ParseNative in bytes; zero means
+// DefaultMaxVersLength for Parse and DefaultMaxLength for ParseNative.
+// MaxConstraints bounds the number of clauses in a list. With zero, Parse
+// has no clause limit and ParseNative uses DefaultMaxConstraints.
 type Parser struct {
 	MaxLength      int
 	MaxConstraints int
@@ -38,19 +43,17 @@ type Parser struct {
 
 // NewParser creates a new Parser with the default limits.
 func NewParser() *Parser {
-	return &Parser{MaxLength: DefaultMaxLength, MaxConstraints: DefaultMaxConstraints}
+	return &Parser{}
 }
 
-func (p *Parser) checkLength(s string) error {
-	limit := cmp.Or(p.MaxLength, DefaultMaxLength)
+func (p *Parser) checkLength(s string, def int) error {
+	limit := cmp.Or(p.MaxLength, def)
 	if len(s) > limit {
 		return fmt.Errorf("%w (%d > %d)", ErrRangeTooLong, len(s), limit)
 	}
 	return nil
 }
 
-// checkConstraints bounds list sizes: intersecting or unioning each part
-// into the running range is quadratic in the number of parts.
 func (p *Parser) checkConstraints(n int) error {
 	limit := cmp.Or(p.MaxConstraints, DefaultMaxConstraints)
 	if n > limit {
@@ -61,7 +64,7 @@ func (p *Parser) checkConstraints(n int) error {
 
 // Parse parses a vers URI string into a Range.
 func (p *Parser) Parse(versURI string) (*Range, error) {
-	if err := p.checkLength(versURI); err != nil {
+	if err := p.checkLength(versURI, DefaultMaxVersLength); err != nil {
 		return nil, err
 	}
 	return p.parseVersURI(versURI, false)
@@ -96,11 +99,16 @@ func (p *Parser) parseVersURI(versURI string, requireCanonicalOrder bool) (*Rang
 		r.Scheme = scheme
 		return r, nil
 	}
+	if p.MaxConstraints != 0 {
+		if err := p.checkConstraints(strings.Count(constraintsStr, "|") + 1); err != nil {
+			return nil, err
+		}
+	}
 	if err := validateVersConstraints(constraintsStr, scheme, requireCanonicalOrder); err != nil {
 		return nil, err
 	}
 
-	return p.parseConstraints(constraintsStr, scheme)
+	return parseConstraints(constraintsStr, scheme)
 }
 
 func validateVersConstraints(constraints, scheme string, requireCanonicalOrder bool) error {
@@ -116,7 +124,7 @@ func validateVersConstraints(constraints, scheme string, requireCanonicalOrder b
 
 	var previous *Constraint
 	previousRaw := ""
-	for _, raw := range strings.Split(constraints, "|") {
+	for raw := range strings.SplitSeq(constraints, "|") {
 		if requireCanonicalOrder && len(raw) > 0 && raw[0] == '=' {
 			return fmt.Errorf("non-canonical VERS: explicit equality comparator is not permitted")
 		}
@@ -198,7 +206,7 @@ func isLowerASCIIHex(c byte) bool {
 
 // ParseNative parses a native package manager version range into a Range.
 func (p *Parser) ParseNative(constraint string, scheme string) (*Range, error) {
-	if err := p.checkLength(constraint); err != nil {
+	if err := p.checkLength(constraint, DefaultMaxLength); err != nil {
 		return nil, err
 	}
 	r, err := p.parseNative(constraint, scheme)
@@ -241,7 +249,7 @@ func (p *Parser) parseNative(constraint string, scheme string) (*Range, error) {
 	case schemeNginx:
 		return p.parseNginxRange(constraint)
 	default:
-		return p.parseConstraints(constraint, scheme)
+		return p.parseNativeConstraints(constraint, scheme)
 	}
 }
 
@@ -327,10 +335,38 @@ type constraintWithVersion struct {
 	sortKey string
 }
 
+// Lists up to this size always take the quadratic sort and pairwise
+// intersection. Longer ones take the faster paths when consistentOrderFor
+// accepts every version, which gives the same result.
+const exchangeSortMax = DefaultMaxConstraints
+
+func sortKeysConsistent(constraints []constraintWithVersion, scheme string) bool {
+	consistent := consistentOrderFor(scheme)
+	if consistent == nil {
+		return false
+	}
+	for _, c := range constraints {
+		if !consistent(c.sortKey) {
+			return false
+		}
+	}
+	return true
+}
+
 // sortConstraintsByVersion sorts constraints by their version in ascending order.
 func sortConstraintsByVersion(constraints []constraintWithVersion, scheme string) {
 	cmp := compareFuncFor(scheme)
-	// Simple bubble sort to avoid import
+	if len(constraints) > exchangeSortMax && sortKeysConsistent(constraints, scheme) {
+		slices.SortFunc(constraints, func(a, b constraintWithVersion) int {
+			if order := cmp(a.sortKey, b.sortKey); order != 0 {
+				return order
+			}
+			return strings.Compare(a.str, b.str)
+		})
+		return
+	}
+	// An exchange sort, because some schemes' comparisons are not a
+	// consistent ordering and a library sort would reorder their output.
 	for i := 0; i < len(constraints); i++ {
 		for j := i + 1; j < len(constraints); j++ {
 			order := cmp(constraints[i].sortKey, constraints[j].sortKey)
@@ -385,15 +421,18 @@ func normalizeVersion(version, scheme string) string {
 	return version
 }
 
-func (p *Parser) parseConstraints(constraintsStr, scheme string) (*Range, error) {
-	parts := strings.Split(constraintsStr, "|")
-	if err := p.checkConstraints(len(parts)); err != nil {
+func (p *Parser) parseNativeConstraints(constraintsStr, scheme string) (*Range, error) {
+	if err := p.checkConstraints(strings.Count(constraintsStr, "|") + 1); err != nil {
 		return nil, err
 	}
+	return parseConstraints(constraintsStr, scheme)
+}
+
+func parseConstraints(constraintsStr, scheme string) (*Range, error) {
 	var intervals []Interval
 	var exclusions []string
 
-	for _, part := range parts {
+	for part := range strings.SplitSeq(constraintsStr, "|") {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
@@ -448,9 +487,19 @@ func intersectConsecutiveIntervals(intervals []Interval, scheme string) *Range {
 	cmp := compareFuncFor(scheme)
 
 	var resultIntervals []Interval
+	// A repeated version adds nothing to the union, and Intersect compares
+	// every copy on one side with every copy on the other.
+	seenExact := make(map[string]struct{})
 	i := 0
 	for i < len(intervals) {
 		current := intervals[i]
+		if current.isExact() {
+			if _, seen := seenExact[current.Min]; seen {
+				i++
+				continue
+			}
+			seenExact[current.Min] = struct{}{}
+		}
 
 		// Check if current and next can be intersected to form a bounded range
 		if i+1 < len(intervals) {
@@ -894,7 +943,7 @@ func (p *Parser) parseGemRange(s string) (*Range, error) {
 	}
 
 	// Standard constraint
-	return p.parseConstraints(s, schemeGem)
+	return p.parseNativeConstraints(s, schemeGem)
 }
 
 func (p *Parser) parseGemPessimisticRange(version string) (*Range, error) {
@@ -998,7 +1047,7 @@ func (p *Parser) parsePypiRange(s string) (*Range, error) {
 		s = "=" + strings.TrimSpace(s[2:])
 	}
 
-	return p.parseConstraints(s, schemePyPI)
+	return p.parseNativeConstraints(s, schemePyPI)
 }
 
 func parsePypiPrefixRange(version string, exclude bool) (*Range, error) {
@@ -1066,7 +1115,7 @@ func (p *Parser) parseMavenRange(s string) (*Range, error) {
 		}), nil
 	}
 
-	return p.parseConstraints(s, schemeMaven)
+	return p.parseNativeConstraints(s, schemeMaven)
 }
 
 func (p *Parser) parseBracketRange(s string) (*Range, error) {
@@ -1146,6 +1195,9 @@ func (p *Parser) parseGoRange(s string) (*Range, error) {
 	// Go uses comma-separated constraints
 	if strings.Contains(s, ",") {
 		parts := strings.Split(s, ",")
+		if err := p.checkConstraints(len(parts)); err != nil {
+			return nil, err
+		}
 		var result *Range
 		for _, part := range parts {
 			constraint, err := parseConstraintWithScheme(strings.TrimSpace(part), schemeGo)
@@ -1166,7 +1218,7 @@ func (p *Parser) parseGoRange(s string) (*Range, error) {
 		return result, nil
 	}
 
-	return p.parseConstraints(s, schemeGo)
+	return p.parseNativeConstraints(s, schemeGo)
 }
 
 // hex/elixir: ~> 1.2.3, >= 1.0.0 and < 2.0.0, ~> 1.0 or ~> 2.0
@@ -1257,12 +1309,12 @@ func (p *Parser) parseDebianRange(s string) (*Range, error) {
 	// Convert Debian operators to standard
 	s = strings.ReplaceAll(s, ">>", ">")
 	s = strings.ReplaceAll(s, "<<", "<")
-	return p.parseConstraints(s, schemeDeb)
+	return p.parseNativeConstraints(s, schemeDeb)
 }
 
 // rpm: >= 1.0, <= 2.0
 func (p *Parser) parseRpmRange(s string) (*Range, error) {
-	return p.parseConstraints(s, schemeRPM)
+	return p.parseNativeConstraints(s, schemeRPM)
 }
 
 // conan: >1 <2, ~1.2, ^1.2.3, ||
@@ -1275,8 +1327,12 @@ func (p *Parser) parseConanRange(s string) (*Range, error) {
 		return NewRange([]Interval{GreaterThanInterval("0.0.0", true)}), nil
 	}
 	if strings.Contains(s, "||") {
+		parts := strings.Split(s, "||")
+		if err := p.checkConstraints(len(parts)); err != nil {
+			return nil, err
+		}
 		var intervals, raw []Interval
-		for _, part := range strings.Split(s, "||") {
+		for _, part := range parts {
 			r, err := p.parseConanRange(part)
 			if err != nil {
 				return nil, err
@@ -1291,8 +1347,12 @@ func (p *Parser) parseConanRange(s string) (*Range, error) {
 		return &Range{Intervals: mergeIntervals(intervals, compareConan), RawConstraints: raw}, nil
 	}
 	if strings.Contains(s, " ") {
+		parts := tokenizeNpmConstraints(s)
+		if err := p.checkConstraints(len(parts)); err != nil {
+			return nil, err
+		}
 		var result *Range
-		for _, part := range tokenizeNpmConstraints(s) {
+		for _, part := range parts {
 			// The npm tokenizer returns "1 - 2" whole; Conan has no hyphen ranges.
 			if part == s {
 				return nil, fmt.Errorf("invalid conan version range: %s", s)
@@ -1319,7 +1379,7 @@ func (p *Parser) parseConanRange(s string) (*Range, error) {
 		}
 		return NewRange([]Interval{NewInterval(version, upper, true, false)}), nil
 	}
-	return p.parseConstraints(s, schemeConan)
+	return p.parseNativeConstraints(s, schemeConan)
 }
 
 func conanUpperBound(version string, operator byte) (string, error) {
@@ -1350,6 +1410,9 @@ func (p *Parser) parseOpenSSLRange(s string) (*Range, error) {
 
 func (p *Parser) parseExactList(s, scheme string) (*Range, error) {
 	parts := strings.Split(s, ",")
+	if err := p.checkConstraints(len(parts)); err != nil {
+		return nil, err
+	}
 	intervals := make([]Interval, 0, len(parts))
 	for _, part := range parts {
 		version := strings.TrimSpace(part)
@@ -1368,8 +1431,12 @@ func (p *Parser) parseExactList(s, scheme string) (*Range, error) {
 func (p *Parser) parseNginxRange(s string) (*Range, error) {
 	s = strings.TrimSpace(s)
 	if strings.Contains(s, ",") {
+		parts := strings.Split(s, ",")
+		if err := p.checkConstraints(len(parts)); err != nil {
+			return nil, err
+		}
 		var intervals, raw []Interval
-		for _, part := range strings.Split(s, ",") {
+		for _, part := range parts {
 			r, err := p.parseNginxRange(part)
 			if err != nil {
 				return nil, err
@@ -1399,5 +1466,5 @@ func (p *Parser) parseNginxRange(s string) (*Range, error) {
 		parts := strings.SplitN(s, "-", 2) //nolint:mnd
 		return NewRange([]Interval{NewInterval(parts[0], parts[1], true, true)}), nil
 	}
-	return p.parseConstraints(s, schemeNginx)
+	return p.parseNativeConstraints(s, schemeNginx)
 }
