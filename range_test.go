@@ -696,8 +696,6 @@ func TestUnbounded(t *testing.T) {
 	}
 }
 
-// A bound written with a leading v must compare against a version passed to
-// Contains the same way the scheme compares the two versions directly.
 func TestRangeContainsVPrefixedBound(t *testing.T) {
 	schemes := []string{
 		"alpm", "apk", "cargo", "composer", "conan", "deb", "gem", "generic",
@@ -726,7 +724,7 @@ func TestRangeContainsVPrefixedBound(t *testing.T) {
 				} {
 					r, err := Parse("vers:" + scheme + "/" + tt.constraint)
 					if err != nil {
-						continue
+						t.Fatalf("Parse(vers:%s/%s) error = %v", scheme, tt.constraint, err)
 					}
 					if got := r.Contains(version); got != tt.want {
 						t.Errorf("vers:%s/%s (%v).Contains(%q) = %v, want %v", scheme, tt.constraint, r, version, got, tt.want)
