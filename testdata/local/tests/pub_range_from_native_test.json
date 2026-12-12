@@ -69,7 +69,7 @@
         "type": "pub",
         "native_range": ">1.0.0>=1.2.3 < 1.3.0"
       },
-      "expected_output": "vers:pub/>1.0.0|>=1.2.3|<1.3.0-0"
+      "expected_output": "vers:pub/>=1.2.3|<1.3.0-0"
     },
     {
       "description": "Pub converts an exclusive lower bound.",

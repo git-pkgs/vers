@@ -451,17 +451,11 @@ func (r *Range) Intersect(other *Range) *Range {
 		return &Range{Scheme: left.Scheme}
 	}
 
-	// Combine raw constraints for VERS output (preserved even if result is empty)
-	rawConstraints := make([]Interval, 0, len(left.RawConstraints)+len(right.RawConstraints))
-	if len(left.RawConstraints) > 0 {
-		rawConstraints = append(rawConstraints, left.RawConstraints...)
-	} else {
-		rawConstraints = append(rawConstraints, left.Intervals...)
-	}
-	if len(right.RawConstraints) > 0 {
-		rawConstraints = append(rawConstraints, right.RawConstraints...)
-	} else {
-		rawConstraints = append(rawConstraints, right.Intervals...)
+	// Two single bounds join into one range (">=1|<2"); anything else joined is a union.
+	var rawConstraints []Interval
+	leftRaw, rightRaw := constraintsForVers(left), constraintsForVers(right)
+	if isSingleOneSidedBound(leftRaw) && isSingleOneSidedBound(rightRaw) {
+		rawConstraints = append(append(rawConstraints, leftRaw...), rightRaw...)
 	}
 
 	if left.IsEmpty() || right.IsEmpty() {
@@ -482,6 +476,19 @@ func (r *Range) Intersect(other *Range) *Range {
 	}
 
 	return &Range{Intervals: merged, Exclusions: exclusions, RawConstraints: rawConstraints, Scheme: left.Scheme}
+}
+
+// constraintsForVers returns what ToVersString would serialize for r.
+func constraintsForVers(r *Range) []Interval {
+	if len(r.RawConstraints) > 0 {
+		return r.RawConstraints
+	}
+	return r.Intervals
+}
+
+// isSingleOneSidedBound reports whether c is one interval bounded on one side only.
+func isSingleOneSidedBound(c []Interval) bool {
+	return len(c) == 1 && (c[0].Min == "") != (c[0].Max == "")
 }
 
 // IntersectChecked returns the intersection of ranges that use compatible schemes.

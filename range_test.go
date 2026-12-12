@@ -513,6 +513,46 @@ func TestRangeExclude(t *testing.T) {
 	}
 }
 
+func TestIntersectVersStringRoundTrips(t *testing.T) {
+	versions := []string{"0.5", "1", "1.5", "2", "2.5", "3", "3.5", "4", "5"}
+	tests := []struct {
+		a, b string
+		want string
+	}{
+		{"vers:maven/1|2", "vers:maven/2|3", "vers:maven/2"},
+		{"vers:maven/1", "vers:maven/1", "vers:maven/1"},
+		{"vers:maven/>=1|<3", "vers:maven/>=2|<4", "vers:maven/>=2|<3"},
+		{"vers:maven/>=1|<=4", "vers:maven/2|3|5", "vers:maven/2|3"},
+		{"vers:maven/>=1", "vers:maven/<3", "vers:maven/>=1|<3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.a+" and "+tt.b, func(t *testing.T) {
+			a, err := Parse(tt.a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := Parse(tt.b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := a.Intersect(b)
+			got := ToVersString(out, "maven")
+			if got != tt.want {
+				t.Errorf("ToVersString = %q, want %q", got, tt.want)
+			}
+			again, err := Parse(got)
+			if err != nil {
+				t.Fatalf("Parse(%q): %v", got, err)
+			}
+			for _, v := range versions {
+				if again.Contains(v) != out.Contains(v) {
+					t.Errorf("%q contains %s = %v, intersection = %v", got, v, again.Contains(v), out.Contains(v))
+				}
+			}
+		})
+	}
+}
+
 func TestRangeExcludePreservesRawConstraints(t *testing.T) {
 	original, err := ParseNative(">=1.0, <2.0", "gem")
 	if err != nil {
