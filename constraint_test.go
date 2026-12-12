@@ -83,3 +83,58 @@ func TestConstraintString(t *testing.T) {
 		t.Errorf("String() = %q, want %q", c.String(), ">=1.0.0")
 	}
 }
+
+func TestParseConstraintWithSchemeVPrefix(t *testing.T) {
+	tests := []struct {
+		scheme  string
+		input   string
+		version string
+	}{
+		// The scheme compares v1.2.3 equal to 1.2.3, so the prefix is dropped.
+		{"", "<v1.2.3", "1.2.3"},
+		{"generic", "<v1.2.3", "1.2.3"},
+		{"npm", "<v1.2.3", "1.2.3"},
+		{"semver", "<v1.2.3", "1.2.3"},
+		{"cargo", "<v1.2.3", "1.2.3"},
+		{"hex", "<v1.2.3", "1.2.3"},
+		{"pub", "<v1.2.3", "1.2.3"},
+		{"composer", "<v1.2.3", "1.2.3"},
+		{"pypi", "<v1.2.3", "1.2.3"},
+		{"pypi", "<V1.2.3", "1.2.3"},
+		{"pypi", "v1.2.3", "1.2.3"},
+
+		// The scheme orders on the prefix, so it is kept.
+		{"rpm", "<v1.11.1-8.oe1", "v1.11.1-8.oe1"},
+		{"rpm", "v.1.4.2~0-1.1", "v.1.4.2~0-1.1"},
+		{"rpm", "V1.2.3", "V1.2.3"},
+		{"apk", "<v1.2.3", "v1.2.3"},
+		{"alpm", "<v1.2.3", "v1.2.3"},
+		{"gem", "<v1.2.3", "v1.2.3"},
+		{"maven", "<v1.2.3", "v1.2.3"},
+		{"nuget", "<v1.2.3", "v1.2.3"},
+		{"deb", "<v1.2.3", "v1.2.3"},
+		{"conan", "<v1.2.3", "v1.2.3"},
+		{"gentoo", "<v1.2.3", "v1.2.3"},
+		{"intdot", "<v1.2.3", "v1.2.3"},
+		{"lexicographic", "<v1.2.3", "v1.2.3"},
+		{"go", "<v1.2.3", "v1.2.3"},
+		{"golang", "v1.2.3", "v1.2.3"},
+
+		// Semver-like schemes ignore only a lowercase v on a valid version.
+		{"npm", "<V1.2.3", "V1.2.3"},
+		{"openssl", "<v1.1.1w", "v1.1.1w"},
+		{"openssl", "<v1.2.3", "1.2.3"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.scheme+"/"+tt.input, func(t *testing.T) {
+			c, err := ParseConstraintWithScheme(tt.input, tt.scheme)
+			if err != nil {
+				t.Fatalf("ParseConstraintWithScheme(%q, %q) error = %v", tt.input, tt.scheme, err)
+			}
+			if c.Version != tt.version {
+				t.Errorf("Version = %q, want %q", c.Version, tt.version)
+			}
+		})
+	}
+}

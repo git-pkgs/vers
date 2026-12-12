@@ -695,3 +695,69 @@ func TestUnbounded(t *testing.T) {
 		t.Error("IsUnbounded() should return true")
 	}
 }
+
+func TestRangeContainsVPrefixedBound(t *testing.T) {
+	schemes := []string{
+		"alpm", "apk", "cargo", "composer", "conan", "deb", "gem", "generic",
+		"gentoo", "go", "hex", "intdot", "lexicographic", "maven", "npm",
+		"nuget", "openssl", "pub", "pypi", "rpm", "semver",
+	}
+	versions := []string{"v1.2.3", "V1.2.3", "v1.11.1-8.oe1", "v1.1.1w"}
+
+	for _, scheme := range schemes {
+		for _, version := range versions {
+			if scheme == schemePyPI && (version == "v1.11.1-8.oe1" || version == "v1.1.1w") {
+				// Not PEP 440: pypi ranges contain no such version at all.
+				continue
+			}
+			t.Run(scheme+"/"+version, func(t *testing.T) {
+				for _, tt := range []struct {
+					constraint string
+					want       bool
+				}{
+					{"<" + version, false},
+					{"<=" + version, true},
+					{">" + version, false},
+					{">=" + version, true},
+					{version, true},
+					{"!=" + version, false},
+				} {
+					r, err := Parse("vers:" + scheme + "/" + tt.constraint)
+					if err != nil {
+						t.Fatalf("Parse(vers:%s/%s) error = %v", scheme, tt.constraint, err)
+					}
+					if got := r.Contains(version); got != tt.want {
+						t.Errorf("vers:%s/%s (%v).Contains(%q) = %v, want %v", scheme, tt.constraint, r, version, got, tt.want)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestRPMRangeWithLetterLeadingVersion(t *testing.T) {
+	tests := []struct {
+		vers    string
+		version string
+		want    bool
+	}{
+		{"vers:rpm/<v1.11.1-8.oe1", "v1.11.1-8.oe1", false},
+		{"vers:rpm/<v1.11.1-8.oe1", "v2.0.0-1.oe1", false},
+		{"vers:rpm/<v1.11.1-8.oe1", "v1.11.1-7.oe1", true},
+		{"vers:rpm/v1.11.1-8.oe1", "v1.11.1-8.oe1", true},
+		{"vers:rpm/<v.1.4.2~0-1.1", "v.1.4.2~0-1.1", false},
+		{"vers:rpm/v.1.4.2~0-1.1", "v.1.4.2~0-1.1", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.vers+"/"+tt.version, func(t *testing.T) {
+			r, err := Parse(tt.vers)
+			if err != nil {
+				t.Fatalf("Parse(%q) error = %v", tt.vers, err)
+			}
+			if got := r.Contains(tt.version); got != tt.want {
+				t.Errorf("Parse(%q).Contains(%q) = %v, want %v", tt.vers, tt.version, got, tt.want)
+			}
+		})
+	}
+}

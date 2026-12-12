@@ -29,14 +29,11 @@ func ParseConstraintWithScheme(s, scheme string) (*Constraint, error) {
 }
 
 // parseConstraintWithScheme parses a constraint with scheme-specific handling.
-// For Go/golang and Bazel schemes, the v prefix is preserved.
 func parseConstraintWithScheme(s, scheme string) (*Constraint, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return nil, fmt.Errorf("empty constraint")
 	}
-
-	preserveVPrefix := scheme == schemeGo || scheme == schemeGolang || scheme == schemeBazel
 
 	operator := constraintOperator(s)
 	if operator != "" {
@@ -47,9 +44,7 @@ func parseConstraintWithScheme(s, scheme string) (*Constraint, error) {
 		if decoded, err := url.PathUnescape(version); err == nil {
 			version = decoded
 		}
-		if !preserveVPrefix {
-			version = stripVPrefix(version)
-		}
+		version = trimVPrefixForScheme(version, scheme)
 		return &Constraint{Operator: operator, Version: version, Scheme: scheme}, nil
 	}
 
@@ -58,9 +53,7 @@ func parseConstraintWithScheme(s, scheme string) (*Constraint, error) {
 	if decoded, err := url.PathUnescape(version); err == nil {
 		version = decoded
 	}
-	if !preserveVPrefix {
-		version = stripVPrefix(version)
-	}
+	version = trimVPrefixForScheme(version, scheme)
 	return &Constraint{Operator: "=", Version: version, Scheme: scheme}, nil
 }
 
@@ -78,6 +71,19 @@ func constraintOperator(s string) string {
 		}
 	}
 	return ""
+}
+
+// trimVPrefixForScheme drops a leading 'v' or 'V' only when the scheme compares
+// the version equal without it, because Contains gets versions with their prefix.
+func trimVPrefixForScheme(version, scheme string) string {
+	if scheme == schemeGo || scheme == schemeGolang || scheme == schemeBazel {
+		return version
+	}
+	stripped := stripVPrefix(version)
+	if stripped == version || CompareWithScheme(version, stripped, scheme) != 0 {
+		return version
+	}
+	return stripped
 }
 
 // stripVPrefix removes a leading 'v' or 'V' from version strings.
