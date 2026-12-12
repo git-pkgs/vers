@@ -1,6 +1,7 @@
 package vers
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -408,6 +409,18 @@ func TestParseMavenRange(t *testing.T) {
 		{"1.0 includes minimum", "1.0", "1.0", true},
 		{"1.0 includes above", "1.0", "2.0.0", true},
 		{"1.0 excludes below", "1.0", "0.9.0", false},
+
+		// Union of ranges
+		{"union includes second range", "[1.0,2.0],[3.0,4.0]", "3.5", true},
+		{"union includes first range", "[1.0,2.0],[3.0,4.0]", "1.5", true},
+		{"union excludes gap", "[1.0,2.0],[3.0,4.0]", "2.5", false},
+		{"union excludes above", "[1.0,2.0],[3.0,4.0]", "4.1", false},
+		{"union with space", "[1.0,2.0], [3.0,4.0]", "3.5", true},
+		{"exclusion form below", "(,1.0],[1.2,)", "0.5", true},
+		{"exclusion form gap", "(,1.0],[1.2,)", "1.1", false},
+		{"exclusion form above", "(,1.0],[1.2,)", "5.0", true},
+		{"union of exact versions", "[1.0],[2.0]", "2.0", true},
+		{"union of exact versions gap", "[1.0],[2.0]", "1.5", false},
 	}
 
 	parser := NewParser()
@@ -422,6 +435,44 @@ func TestParseMavenRange(t *testing.T) {
 				t.Errorf("Contains(%q) = %v, want %v", tt.version, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseMavenRangeUnionVersString(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"[1.0,2.0],[3.0,4.0]", "vers:maven/>=1.0|<=2.0|>=3.0|<=4.0"},
+		{"(,1.0],[1.2,)", "vers:maven/<=1.0|>=1.2"},
+		{"[1.0,3.0],[2.0,4.0]", "vers:maven/>=1.0|<=4.0"},
+		{"[1.0,2.0],[1.5]", "vers:maven/>=1.0|<=2.0"},
+		{"[1.0,2.0],[,]", "vers:maven/*"},
+	}
+
+	for _, tt := range tests {
+		r, err := ParseNative(tt.input, "maven")
+		if err != nil {
+			t.Fatalf("ParseNative(%q, maven) error = %v", tt.input, err)
+		}
+		if got := ToVersString(r, "maven"); got != tt.want {
+			t.Errorf("ToVersString(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+	}
+}
+
+func TestParseMavenRangeInvalidUnion(t *testing.T) {
+	for _, input := range []string{"[1.0,2.0]],[3.0,4.0]", "[1.0,2.0] [3.0,4.0]", "[1.0,2.0],3.0]"} {
+		if _, err := ParseNative(input, "maven"); err == nil {
+			t.Errorf("ParseNative(%q, maven) error = nil, want an error", input)
+		}
+	}
+}
+
+func TestParseMavenRangeUnionTooManyConstraints(t *testing.T) {
+	p := &Parser{MaxConstraints: 2}
+	if _, err := p.ParseNative("[1,2],[3,4],[5,6]", "maven"); !errors.Is(err, ErrTooManyConstraints) {
+		t.Errorf("error = %v, want ErrTooManyConstraints", err)
 	}
 }
 
@@ -449,6 +500,12 @@ func TestParseNugetRange(t *testing.T) {
 				t.Errorf("Contains(%q) = %v, want %v", tt.version, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseNugetRangeRejectsUnion(t *testing.T) {
+	if _, err := ParseNative("[1.0,2.0],[3.0,4.0]", "nuget"); err == nil {
+		t.Error("ParseNative([1.0,2.0],[3.0,4.0], nuget) error = nil, want an error")
 	}
 }
 

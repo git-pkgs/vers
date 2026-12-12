@@ -1098,14 +1098,32 @@ func (p *Parser) parsePypiCompatibleRelease(version string) (*Range, error) {
 	return r, nil
 }
 
-// maven: [1.0,2.0), (1.0,2.0], [1.0,)
+// maven: [1.0,2.0), (1.0,2.0], [1.0,), and unions like (,1.0],[1.2,)
 func (p *Parser) parseMavenRange(s string) (*Range, error) {
 	s = strings.TrimSpace(s)
 
 	// Bracket notation
 	if (strings.HasPrefix(s, "[") || strings.HasPrefix(s, "(")) &&
 		(strings.HasSuffix(s, "]") || strings.HasSuffix(s, ")")) {
-		return p.parseBracketRange(s)
+		sets, err := splitBracketRanges(s)
+		if err != nil {
+			return nil, err
+		}
+		if len(sets) == 1 {
+			return p.parseBracketRange(s)
+		}
+		if err := p.checkConstraints(len(sets)); err != nil {
+			return nil, err
+		}
+		var intervals []Interval
+		for _, set := range sets {
+			r, err := p.parseBracketRange(set)
+			if err != nil {
+				return nil, err
+			}
+			intervals = append(intervals, r.Intervals...)
+		}
+		return NewRange(mergeIntervals(intervals, compareMaven)), nil
 	}
 
 	// Simple version (minimum version in Maven)
@@ -1150,8 +1168,32 @@ func (p *Parser) parseBracketRange(s string) (*Range, error) {
 	return NewRange([]Interval{interval}), nil
 }
 
-// nuget: same as maven
+// splitBracketRanges splits a comma-separated list of bracket ranges.
+func splitBracketRanges(s string) ([]string, error) {
+	var sets []string
+	for {
+		end := strings.IndexAny(s, "])")
+		if end < 0 || (s[0] != '[' && s[0] != '(') {
+			return nil, fmt.Errorf("invalid range set: %s", s)
+		}
+		sets = append(sets, s[:end+1])
+		s = strings.TrimSpace(s[end+1:])
+		if s == "" {
+			return sets, nil
+		}
+		rest, ok := strings.CutPrefix(s, ",")
+		if !ok {
+			return nil, fmt.Errorf("invalid range set: %s", s)
+		}
+		s = strings.TrimSpace(rest)
+	}
+}
+
+// nuget: same as maven, but NuGet has no union syntax, so a single range only
 func (p *Parser) parseNugetRange(s string) (*Range, error) {
+	if sets, err := splitBracketRanges(strings.TrimSpace(s)); err == nil && len(sets) > 1 {
+		return nil, fmt.Errorf("invalid nuget range: a list of ranges is not supported: %s", s)
+	}
 	return p.parseMavenRange(s)
 }
 
