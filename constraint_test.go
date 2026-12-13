@@ -124,6 +124,9 @@ func TestParseConstraintWithSchemeVPrefix(t *testing.T) {
 		{"npm", "<V1.2.3", "V1.2.3"},
 		{"openssl", "<v1.1.1w", "v1.1.1w"},
 		{"openssl", "<v1.2.3", "1.2.3"},
+		{"composer", "v1.x-dev", "1.x-dev"},
+		{"composer", "v1.2.x-dev", "1.2.x-dev"},
+		{"composer", "V1.x-dev", "1.x-dev"},
 	}
 
 	for _, tt := range tests {

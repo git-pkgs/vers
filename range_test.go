@@ -761,3 +761,25 @@ func TestRPMRangeWithLetterLeadingVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestComposerNumericBranchVPrefix(t *testing.T) {
+	for _, branch := range []string{"1.x-dev", "1.2.x-dev"} {
+		for _, bound := range []string{branch, "v" + branch} {
+			ranges := map[string]func() (*Range, error){
+				"Parse":       func() (*Range, error) { return Parse("vers:composer/" + bound) },
+				"ParseNative": func() (*Range, error) { return ParseNative(bound, "composer") },
+			}
+			for name, parse := range ranges {
+				r, err := parse()
+				if err != nil {
+					t.Fatalf("%s(%q) error = %v", name, bound, err)
+				}
+				for _, version := range []string{branch, "v" + branch} {
+					if !r.Contains(version) {
+						t.Errorf("%s(%q) (%v).Contains(%q) = false, want true", name, bound, r, version)
+					}
+				}
+			}
+		}
+	}
+}
