@@ -451,15 +451,8 @@ func (r *Range) Intersect(other *Range) *Range {
 		return &Range{Scheme: left.Scheme}
 	}
 
-	// Two single bounds join into one range (">=1|<2"); anything else joined is a union.
-	var rawConstraints []Interval
-	leftRaw, rightRaw := constraintsForVers(left), constraintsForVers(right)
-	if isSingleOneSidedBound(leftRaw) && isSingleOneSidedBound(rightRaw) {
-		rawConstraints = append(append(rawConstraints, leftRaw...), rightRaw...)
-	}
-
 	if left.IsEmpty() || right.IsEmpty() {
-		return &Range{RawConstraints: rawConstraints, Scheme: left.Scheme}
+		return &Range{Scheme: left.Scheme}
 	}
 
 	cmp := compareFuncFor(left.Scheme)
@@ -475,7 +468,14 @@ func (r *Range) Intersect(other *Range) *Range {
 		}
 	}
 
-	return &Range{Intervals: merged, Exclusions: exclusions, RawConstraints: rawConstraints, Scheme: left.Scheme}
+	result := &Range{Intervals: merged, Exclusions: exclusions, Scheme: left.Scheme}
+
+	// A lower and an upper bound join into one range (">=1|<2"); anything else joined is a union.
+	leftRaw, rightRaw := constraintsForVers(left), constraintsForVers(right)
+	if !result.IsEmpty() && (isLowerBound(leftRaw) && isUpperBound(rightRaw) || isUpperBound(leftRaw) && isLowerBound(rightRaw)) {
+		result.RawConstraints = append(append([]Interval{}, leftRaw...), rightRaw...)
+	}
+	return result
 }
 
 // constraintsForVers returns what ToVersString would serialize for r.
@@ -486,9 +486,14 @@ func constraintsForVers(r *Range) []Interval {
 	return r.Intervals
 }
 
-// isSingleOneSidedBound reports whether c is one interval bounded on one side only.
-func isSingleOneSidedBound(c []Interval) bool {
-	return len(c) == 1 && (c[0].Min == "") != (c[0].Max == "")
+// isLowerBound reports whether c is a single interval with only a lower bound.
+func isLowerBound(c []Interval) bool {
+	return len(c) == 1 && c[0].Min != "" && c[0].Max == ""
+}
+
+// isUpperBound reports whether c is a single interval with only an upper bound.
+func isUpperBound(c []Interval) bool {
+	return len(c) == 1 && c[0].Min == "" && c[0].Max != ""
 }
 
 // IntersectChecked returns the intersection of ranges that use compatible schemes.

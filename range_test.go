@@ -524,6 +524,9 @@ func TestIntersectVersStringRoundTrips(t *testing.T) {
 		{"vers:maven/>=1|<3", "vers:maven/>=2|<4", "vers:maven/>=2|<3"},
 		{"vers:maven/>=1|<=4", "vers:maven/2|3|5", "vers:maven/2|3"},
 		{"vers:maven/>=1", "vers:maven/<3", "vers:maven/>=1|<3"},
+		{"vers:maven/>=1", "vers:maven/>=2", "vers:maven/>=2"},
+		{"vers:maven/<3", "vers:maven/<2", "vers:maven/<2"},
+		{"vers:maven/>=3", "vers:maven/<1", "vers:maven/"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.a+" and "+tt.b, func(t *testing.T) {
@@ -539,6 +542,15 @@ func TestIntersectVersStringRoundTrips(t *testing.T) {
 			got := ToVersString(out, "maven")
 			if got != tt.want {
 				t.Errorf("ToVersString = %q, want %q", got, tt.want)
+			}
+			if out.IsEmpty() {
+				// What an empty intersection prints is decided separately from #78.
+				for _, v := range versions {
+					if out.Contains(v) {
+						t.Errorf("empty intersection contains %s", v)
+					}
+				}
+				return
 			}
 			again, err := Parse(got)
 			if err != nil {
