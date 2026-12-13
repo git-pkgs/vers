@@ -527,6 +527,8 @@ func TestIntersectVersStringRoundTrips(t *testing.T) {
 		{"vers:maven/>=1", "vers:maven/>=2", "vers:maven/>=2"},
 		{"vers:maven/<3", "vers:maven/<2", "vers:maven/<2"},
 		{"vers:maven/>=3", "vers:maven/<1", "vers:maven/"},
+		{"vers:maven/2", "vers:maven/<3", "vers:maven/2"},
+		{"vers:maven/>=1", "vers:maven/2", "vers:maven/2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.a+" and "+tt.b, func(t *testing.T) {
