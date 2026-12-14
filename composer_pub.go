@@ -486,8 +486,8 @@ func parseComposerVersion(version string) (composerVersion, bool) {
 // compareComposer compares numeric Composer versions using Composer's
 // stability order.
 func compareComposer(a, b string) int {
-	left, leftOK := parseComposerVersion(a)
-	right, rightOK := parseComposerVersion(b)
+	left, leftOK := parseComposerOrder(a)
+	right, rightOK := parseComposerOrder(b)
 	leftBranch := isComposerBranchVersion(a)
 	rightBranch := isComposerBranchVersion(b)
 	if leftBranch != rightBranch {
@@ -508,6 +508,19 @@ func compareComposer(a, b string) int {
 		return cmpInt(left.stability, right.stability)
 	}
 	return compareComposerNumbers(left.number, right.number)
+}
+
+// parseComposerOrder also parses a numeric branch such as 1.x-dev, which
+// Composer orders as 1.9999999.9999999.9999999-dev.
+func parseComposerOrder(version string) (composerVersion, bool) {
+	if parsed, ok := parseComposerVersion(version); ok {
+		return parsed, true
+	}
+	expanded, _, ok := composerDevWildcardBound(version)
+	if !ok {
+		return composerVersion{}, false
+	}
+	return parseComposerVersion(expanded)
 }
 
 func compareComposerNumbers(a, b string) int {
