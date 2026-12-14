@@ -497,7 +497,7 @@ func compareComposer(a, b string) int {
 		return 1
 	}
 	if !leftOK || !rightOK {
-		return cmpString(strings.ToLower(a), strings.ToLower(b))
+		return cmpString(strings.ToLower(trimComposerNumericBranchV(a)), strings.ToLower(trimComposerNumericBranchV(b)))
 	}
 	for i := range left.core {
 		if comparison := cmpNumStr(left.core[i], right.core[i]); comparison != 0 {
@@ -539,6 +539,15 @@ func validComposerVersion(version string) bool {
 		return true
 	}
 	return isComposerBranchVersion(version) || composerNumericBranchRegex.MatchString(version)
+}
+
+// trimComposerNumericBranchV drops the optional v of a numeric branch such as
+// v1.x-dev, which Composer treats as 1.x-dev.
+func trimComposerNumericBranchV(version string) string {
+	if composerNumericBranchRegex.MatchString(version) {
+		return normalizeComposerLower(version)
+	}
+	return version
 }
 
 func isComposerBranchVersion(version string) bool {
