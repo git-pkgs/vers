@@ -9,7 +9,7 @@ import (
 var (
 	composerAliasRegex         = regexp.MustCompile(`(?i)^(.+?)\s+as\s+.+$`)
 	composerHyphenRangeRegex   = regexp.MustCompile(`^\s*(\S+)\s+-\s+(\S+)\s*$`)
-	composerNumericBranchRegex = regexp.MustCompile(`(?i)^v?\d+(?:\.\d+)*\.x-dev$`)
+	composerNumericBranchRegex = regexp.MustCompile(`(?i)^v?\d+(?:\.\d+){0,2}\.x-dev$`)
 	composerOrRegex            = regexp.MustCompile(`\s*\|\|?\s*`)
 	composerStabilityFlagRegex = regexp.MustCompile(`(?i)^(.*?)@(dev|alpha|beta|rc|stable)$`)
 	composerVersionRegex       = regexp.MustCompile(`(?i)^v?([0-9]+(?:\.[0-9]+){0,3})(?:[-._]?([a-z]+)(?:[.-]?([0-9]+(?:[.-][0-9]+)*))?)?(?:\+[^\s]+)?$`)

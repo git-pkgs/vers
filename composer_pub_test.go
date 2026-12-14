@@ -26,6 +26,7 @@ func TestComposerAndPubValidation(t *testing.T) {
 		{version: "v1.2.3", scheme: schemeComposer},
 		{version: "dev-main", scheme: schemeComposer},
 		{version: "1.x-dev", scheme: schemeComposer},
+		{version: "1.2.3.x-dev", scheme: schemeComposer},
 		{version: "1.2.3", scheme: schemePub},
 	}
 	for _, test := range valid {
@@ -38,6 +39,7 @@ func TestComposerAndPubValidation(t *testing.T) {
 		scheme  string
 	}{
 		{version: "not a version", scheme: schemeComposer},
+		{version: "1.2.3.4.x-dev", scheme: schemeComposer},
 		{version: "v1.2.3", scheme: schemePub},
 		{version: "1.2", scheme: schemePub},
 	}
@@ -94,6 +96,7 @@ func TestComposerNumericBranchOrder(t *testing.T) {
 		{left: "v2.x-dev", right: "10.x-dev", want: -1},
 		{left: "1.2.x-dev", right: "1.10.x-dev", want: -1},
 		{left: "1.2.x-dev", right: "1.x-dev", want: -1},
+		{left: "1.2.3.x-dev", right: "1.2.10.x-dev", want: -1},
 		{left: "2.x-dev", right: "10.0.0", want: -1},
 		{left: "2.x-dev", right: "2.5.0", want: 1},
 		{left: "2.x-dev", right: "3.0.0-dev", want: -1},
