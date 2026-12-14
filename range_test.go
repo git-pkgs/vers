@@ -546,7 +546,7 @@ func TestIntersectVersStringRoundTrips(t *testing.T) {
 				t.Errorf("ToVersString = %q, want %q", got, tt.want)
 			}
 			if out.IsEmpty() {
-				// What an empty intersection prints is decided separately from #78.
+				// "vers:maven/" parses as every version, so there is no reparse to compare.
 				for _, v := range versions {
 					if out.Contains(v) {
 						t.Errorf("empty intersection contains %s", v)

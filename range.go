@@ -446,11 +446,6 @@ func intersectByLookup(left, right []Interval, scheme string) ([]Interval, bool)
 func (r *Range) Intersect(other *Range) *Range {
 	left, right := rangesWithCommonScheme(r, other)
 
-	// The other side's constraints alone would serialize as a non-empty range.
-	if (left.IsEmpty() && len(left.RawConstraints) == 0) || (right.IsEmpty() && len(right.RawConstraints) == 0) {
-		return &Range{Scheme: left.Scheme}
-	}
-
 	if left.IsEmpty() || right.IsEmpty() {
 		return &Range{Scheme: left.Scheme}
 	}
