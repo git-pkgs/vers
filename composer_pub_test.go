@@ -26,6 +26,7 @@ func TestComposerAndPubValidation(t *testing.T) {
 		{version: "v1.2.3", scheme: schemeComposer},
 		{version: "dev-main", scheme: schemeComposer},
 		{version: "1.x-dev", scheme: schemeComposer},
+		{version: "1.2.3.x-dev", scheme: schemeComposer},
 		{version: "1.2.3", scheme: schemePub},
 	}
 	for _, test := range valid {
@@ -38,6 +39,7 @@ func TestComposerAndPubValidation(t *testing.T) {
 		scheme  string
 	}{
 		{version: "not a version", scheme: schemeComposer},
+		{version: "1.2.3.4.x-dev", scheme: schemeComposer},
 		{version: "v1.2.3", scheme: schemePub},
 		{version: "1.2", scheme: schemePub},
 	}
@@ -81,6 +83,42 @@ func TestComposerComparisonNormalizesStabilityNumbers(t *testing.T) {
 	for _, test := range tests {
 		if got := CompareWithScheme(test.left, test.right, schemeComposer); got != test.want {
 			t.Errorf("CompareWithScheme(%q, %q, composer) = %d, want %d", test.left, test.right, got, test.want)
+		}
+	}
+}
+
+func TestComposerNumericBranchOrder(t *testing.T) {
+	tests := []struct {
+		left, right string
+		want        int
+	}{
+		{left: "2.x-dev", right: "10.x-dev", want: -1},
+		{left: "v2.x-dev", right: "10.x-dev", want: -1},
+		{left: "1.2.x-dev", right: "1.10.x-dev", want: -1},
+		{left: "1.2.x-dev", right: "1.x-dev", want: -1},
+		{left: "1.2.3.x-dev", right: "1.2.10.x-dev", want: -1},
+		{left: "2.x-dev", right: "10.0.0", want: -1},
+		{left: "2.x-dev", right: "2.5.0", want: 1},
+		{left: "2.x-dev", right: "3.0.0-dev", want: -1},
+		{left: "2.x-dev", right: "V2.X-dev", want: 0},
+		{left: "2.x-dev", right: "dev-main", want: 1},
+	}
+	for _, test := range tests {
+		if got := CompareWithScheme(test.left, test.right, schemeComposer); got != test.want {
+			t.Errorf("CompareWithScheme(%q, %q, composer) = %d, want %d", test.left, test.right, got, test.want)
+		}
+		if got := CompareWithScheme(test.right, test.left, schemeComposer); got != -test.want {
+			t.Errorf("CompareWithScheme(%q, %q, composer) = %d, want %d", test.right, test.left, got, -test.want)
+		}
+	}
+
+	r, err := Parse("vers:composer/>=2.x-dev|<10.x-dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for version, want := range map[string]bool{"2.x-dev": true, "9.x-dev": true, "9.5.0": true, "10.x-dev": false, "1.x-dev": false} {
+		if got := r.Contains(version); got != want {
+			t.Errorf("%v.Contains(%q) = %v, want %v", r, version, got, want)
 		}
 	}
 }
