@@ -446,26 +446,8 @@ func intersectByLookup(left, right []Interval, scheme string) ([]Interval, bool)
 func (r *Range) Intersect(other *Range) *Range {
 	left, right := rangesWithCommonScheme(r, other)
 
-	// The other side's constraints alone would serialize as a non-empty range.
-	if (left.IsEmpty() && len(left.RawConstraints) == 0) || (right.IsEmpty() && len(right.RawConstraints) == 0) {
-		return &Range{Scheme: left.Scheme}
-	}
-
-	// Combine raw constraints for VERS output (preserved even if result is empty)
-	rawConstraints := make([]Interval, 0, len(left.RawConstraints)+len(right.RawConstraints))
-	if len(left.RawConstraints) > 0 {
-		rawConstraints = append(rawConstraints, left.RawConstraints...)
-	} else {
-		rawConstraints = append(rawConstraints, left.Intervals...)
-	}
-	if len(right.RawConstraints) > 0 {
-		rawConstraints = append(rawConstraints, right.RawConstraints...)
-	} else {
-		rawConstraints = append(rawConstraints, right.Intervals...)
-	}
-
 	if left.IsEmpty() || right.IsEmpty() {
-		return &Range{RawConstraints: rawConstraints, Scheme: left.Scheme}
+		return &Range{Scheme: left.Scheme}
 	}
 
 	cmp := compareFuncFor(left.Scheme)
@@ -481,7 +463,32 @@ func (r *Range) Intersect(other *Range) *Range {
 		}
 	}
 
-	return &Range{Intervals: merged, Exclusions: exclusions, RawConstraints: rawConstraints, Scheme: left.Scheme}
+	result := &Range{Intervals: merged, Exclusions: exclusions, Scheme: left.Scheme}
+
+	// A lower and an upper bound join into one range (">=1|<2"); anything else joined is a union.
+	leftRaw, rightRaw := constraintsForVers(left), constraintsForVers(right)
+	if !result.IsEmpty() && (isLowerBound(leftRaw) && isUpperBound(rightRaw) || isUpperBound(leftRaw) && isLowerBound(rightRaw)) {
+		result.RawConstraints = append(append([]Interval{}, leftRaw...), rightRaw...)
+	}
+	return result
+}
+
+// constraintsForVers returns what ToVersString would serialize for r.
+func constraintsForVers(r *Range) []Interval {
+	if len(r.RawConstraints) > 0 {
+		return r.RawConstraints
+	}
+	return r.Intervals
+}
+
+// isLowerBound reports whether c is a single interval with only a lower bound.
+func isLowerBound(c []Interval) bool {
+	return len(c) == 1 && c[0].Min != "" && c[0].Max == ""
+}
+
+// isUpperBound reports whether c is a single interval with only an upper bound.
+func isUpperBound(c []Interval) bool {
+	return len(c) == 1 && c[0].Min == "" && c[0].Max != ""
 }
 
 // IntersectChecked returns the intersection of ranges that use compatible schemes.
