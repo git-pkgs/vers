@@ -28,7 +28,7 @@ func TestParseVersURI(t *testing.T) {
 
 		// Wildcard
 		{"wildcard matches all", "vers:npm/*", "999.0.0", true, false},
-		{"empty constraints", "vers:npm/", "999.0.0", true, false},
+		{"empty constraints", "vers:npm/", "", false, true},
 
 		// Different schemes
 		{"gem scheme", "vers:gem/>=1.0.0", "1.5.0", true, false},
@@ -58,6 +58,22 @@ func TestParseVersURI(t *testing.T) {
 				t.Errorf("Contains(%q) = %v, want %v", tt.version, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseRejectsEmptyConstraints(t *testing.T) {
+	for _, input := range []string{"vers:npm/", "vers:maven/", "vers:pypi/"} {
+		r, err := Parse(input)
+		if err == nil || !strings.Contains(err.Error(), "constraints must not be empty") {
+			t.Errorf("Parse(%q) = %v, %v; want the empty-constraints error", input, r, err)
+		}
+		if ok, err := Satisfies("999.0.0", input, ""); ok || err == nil {
+			t.Errorf("Satisfies(999.0.0, %q) = %v, %v; want false and an error", input, ok, err)
+		}
+	}
+	// The explicit wildcard is still every version.
+	if ok, err := Satisfies("999.0.0", "vers:npm/*", ""); !ok || err != nil {
+		t.Errorf("Satisfies(999.0.0, vers:npm/*) = %v, %v; want true", ok, err)
 	}
 }
 

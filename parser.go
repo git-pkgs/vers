@@ -90,11 +90,12 @@ func (p *Parser) parseVersURI(versURI string, requireCanonicalOrder bool) (*Rang
 	if strings.ContainsRune(scheme, ' ') || (requireCanonicalOrder && strings.ContainsRune(constraintsStr, ' ')) {
 		return nil, fmt.Errorf("non-canonical VERS: whitespace is not permitted")
 	}
-	if constraintsStr == "" && requireCanonicalOrder {
+	// The spec requires non-empty constraints in every mode; "every version" is "*".
+	if constraintsStr == "" {
 		return nil, fmt.Errorf("non-canonical VERS: constraints must not be empty")
 	}
 	// Handle wildcard for unbounded range
-	if constraintsStr == "*" || constraintsStr == "" {
+	if constraintsStr == "*" {
 		r := Unbounded()
 		r.Scheme = scheme
 		return r, nil

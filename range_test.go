@@ -661,7 +661,7 @@ func TestRangeUnionInheritsScheme(t *testing.T) {
 		t.Errorf("Intersect scheme (reversed) = %q, want pypi", got)
 	}
 
-	typedEmpty, _ := Parse("vers:pypi/")
+	typedEmpty := &Range{Scheme: "pypi"}
 	if got := typedEmpty.Union(generic).Scheme; got != "pypi" {
 		t.Errorf("Union with typed empty operand scheme = %q, want pypi", got)
 	}
