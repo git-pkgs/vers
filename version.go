@@ -429,7 +429,8 @@ func consistentOrderFor(scheme string) func(version string) bool {
 // component equals a zero but not what a zero equals, so 1-rc, 1-rc.0 and
 // 1-rc5 form a cycle.
 func mavenOrderConsistent(version string) bool {
-	components := parseMavenVersion(version)
+	var buf mavenBuffer
+	components := buf.parse(version)
 	i := 0
 	for i < len(components) && components[i].isNumeric && !components[i].afterDash {
 		i++
@@ -440,8 +441,11 @@ func mavenOrderConsistent(version string) bool {
 	if i == len(components) {
 		return true
 	}
-	order, known := getMavenQualifierOrder(components[i].qualifier)
-	if components[i].isNumeric || !known || order >= mavenQualifierOrder[""] {
+	if components[i].isNumeric {
+		return false
+	}
+	order, known := getMavenQualifierOrder(components[i].value)
+	if !known || order >= mavenQualifierOrder[""] {
 		return false
 	}
 	i++
@@ -553,8 +557,9 @@ func compareNuGetPrerelease(a, b string) int {
 // - A sublist item is GREATER than a direct string item (list > string)
 // - Trailing zeros are removed from the base version (before any sublist starts)
 func compareMaven(a, b string) int {
-	partsA := parseMavenVersion(a)
-	partsB := parseMavenVersion(b)
+	var bufA, bufB mavenBuffer
+	partsA := bufA.parse(a)
+	partsB := bufB.parse(b)
 
 	maxLen := len(partsA)
 	if len(partsB) > maxLen {
@@ -617,7 +622,7 @@ func compareMavenDifferentLevels(a, b mavenComponent) int {
 
 func compareMavenSameLevel(a, b mavenComponent) int {
 	if a.isNumeric && b.isNumeric {
-		return cmpNumStr(a.numeric, b.numeric)
+		return cmpNumStr(a.value, b.value)
 	}
 	if a.isNumeric {
 		return 1 // numeric > any qualifier
@@ -626,13 +631,13 @@ func compareMavenSameLevel(a, b mavenComponent) int {
 		return -1 // qualifier < numeric
 	}
 
-	orderA, okA := getMavenQualifierOrder(a.qualifier)
-	orderB, okB := getMavenQualifierOrder(b.qualifier)
+	orderA, okA := getMavenQualifierOrder(a.value)
+	orderB, okB := getMavenQualifierOrder(b.value)
 	if orderA != orderB {
 		return cmpInt(orderA, orderB)
 	}
 	if !okA && !okB {
-		return cmpString(a.qualifier, b.qualifier)
+		return cmpString(a.value, b.value)
 	}
 	return 0
 }
@@ -662,11 +667,11 @@ func compareMavenToNull(comp mavenComponent) int {
 	if comp.isNumeric {
 		return compareMavenNumericToNull(comp)
 	}
-	return compareMavenQualifierToNull(comp.qualifier)
+	return compareMavenQualifierToNull(comp.value)
 }
 
 func compareMavenNumericToNull(comp mavenComponent) int {
-	if cmpNumStr(comp.numeric, "0") == 0 {
+	if cmpNumStr(comp.value, "0") == 0 {
 		return 0
 	}
 	return 1
@@ -679,9 +684,8 @@ func compareMavenQualifierToNull(qualifier string) int {
 }
 
 type mavenComponent struct {
+	value     string // digits or a normalized qualifier
 	isNumeric bool
-	numeric   string
-	qualifier string
 	isNull    bool
 	afterDash bool // true if this component came after a dash (or digit-letter transition)
 }
@@ -708,49 +712,42 @@ func getMavenQualifierOrder(q string) (int, bool) {
 	return 8, false //nolint:mnd
 }
 
-func parseMavenVersion(s string) []mavenComponent {
-	// Maven versions are split by . and - AND on transitions between digits and letters
+// Common versions fit on the stack. Longer versions grow the slice as needed.
+type mavenBuffer [8]mavenComponent
+
+func (buf *mavenBuffer) parse(s string) []mavenComponent {
 	s = strings.ToLower(s)
+	components := buf[:0]
+	for i := skipMavenSeparators(s, 0); i < len(s); {
+		start := i
+		numeric := isASCIIDigit(s[i])
+		i++
+		for i < len(s) && s[i] != '.' && s[i] != '-' && isASCIIDigit(s[i]) == numeric {
+			i++
+		}
 
-	// Split on delimiters and digit/letter transitions, tracking separators
-	parts, afterDashFlags := splitMavenVersionWithSeparators(s)
-	var result []mavenComponent
-	if len(parts) > 0 {
-		result = make([]mavenComponent, 0, len(parts))
+		part := s[start:i]
+		// A dash or a digit/letter transition starts a sublist. Among
+		// consecutive separators only the last one determines the level.
+		afterDash := start > 0 && s[start-1] != '.'
+		i = skipMavenSeparators(s, i)
+		if !numeric {
+			nextIsDigit := i < len(s) && isASCIIDigit(s[i])
+			part = normalizeMavenQualifierWithNext(part, nextIsDigit)
+			if part == "" {
+				continue
+			}
+		}
+		components = append(components, mavenComponent{value: part, isNumeric: numeric, afterDash: afterDash})
 	}
+	return normalizeMavenComponents(components)
+}
 
-	for i, part := range parts {
-		if part == "" {
-			continue
-		}
-		// Check if next part is a digit (for single-letter qualifier normalization)
-		nextIsDigit := false
-		if i+1 < len(parts) {
-			nextIsDigit = isDigits(parts[i+1])
-		}
-		// Normalize qualifier aliases
-		normalized := normalizeMavenQualifierWithNext(part, nextIsDigit)
-		if normalized == "" {
-			// Skip empty qualifiers (ga, final, release are equivalent to nothing)
-			continue
-		}
-		afterDash := false
-		if i < len(afterDashFlags) {
-			afterDash = afterDashFlags[i]
-		}
-		if isDigits(normalized) {
-			result = append(result, mavenComponent{isNumeric: true, numeric: normalized, afterDash: afterDash})
-		} else {
-			result = append(result, mavenComponent{qualifier: normalized, afterDash: afterDash})
-		}
+func skipMavenSeparators(s string, i int) int {
+	for i < len(s) && (s[i] == '.' || s[i] == '-') {
+		i++
 	}
-
-	// Maven normalization: remove trailing null-equivalent components
-	// A null component is: 0 for numeric, "" for string (already handled above)
-	// Also remove trailing zeros BEFORE the first qualifier (if any)
-	result = normalizeMavenComponents(result)
-
-	return result
+	return i
 }
 
 // normalizeMavenComponents removes trailing null-equivalent components.
@@ -776,7 +773,7 @@ func normalizeMavenComponents(components []mavenComponent) []mavenComponent {
 	if firstSublistIdx > 0 {
 		// Trim trailing zeros from base (indices 0 to firstSublistIdx-1)
 		baseEnd := firstSublistIdx
-		for baseEnd > 1 && components[baseEnd-1].isNumeric && cmpNumStr(components[baseEnd-1].numeric, "0") == 0 {
+		for baseEnd > 1 && components[baseEnd-1].isNumeric && cmpNumStr(components[baseEnd-1].value, "0") == 0 {
 			baseEnd--
 		}
 		if baseEnd < firstSublistIdx {
@@ -786,7 +783,7 @@ func normalizeMavenComponents(components []mavenComponent) []mavenComponent {
 		// No sublist - just remove trailing zeros from the end
 		for len(components) > 0 {
 			last := components[len(components)-1]
-			if last.isNumeric && cmpNumStr(last.numeric, "0") == 0 {
+			if last.isNumeric && cmpNumStr(last.value, "0") == 0 {
 				components = components[:len(components)-1]
 			} else {
 				break
@@ -826,56 +823,6 @@ func normalizeMavenQualifierWithNext(q string, nextIsDigit bool) string {
 		}
 	}
 	return normalizeMavenQualifier(q)
-}
-
-// splitMavenVersionWithSeparators splits a Maven version string and tracks which parts came after a dash.
-// Returns the parts and a parallel slice of booleans indicating if each part is "after dash" (sublist).
-// Both '-' separator AND digit-letter transitions create sublist context.
-func splitMavenVersionWithSeparators(s string) ([]string, []bool) {
-	var parts []string
-	var afterDash []bool
-	var current strings.Builder
-	var lastWasDigit bool
-	firstChar := true
-	currentAfterDash := false // first component is never after dash
-
-	for _, c := range s {
-		if c == '.' || c == '-' {
-			if current.Len() > 0 {
-				parts = append(parts, current.String())
-				afterDash = append(afterDash, currentAfterDash)
-				current.Reset()
-			}
-			// '-' creates afterDash context (sublist in Maven's model)
-			// '.' does NOT create afterDash context
-			currentAfterDash = (c == '-')
-			firstChar = true
-			continue
-		}
-
-		isDigit := c >= '0' && c <= '9'
-
-		// Split on digit/letter transitions (but not at the start)
-		// In Maven, digit-letter transitions also create sublist context
-		if !firstChar && isDigit != lastWasDigit && current.Len() > 0 {
-			parts = append(parts, current.String())
-			afterDash = append(afterDash, currentAfterDash)
-			current.Reset()
-			// Digit-letter transition creates sublist for the new component
-			currentAfterDash = true
-		}
-
-		current.WriteRune(c)
-		lastWasDigit = isDigit
-		firstChar = false
-	}
-
-	if current.Len() > 0 {
-		parts = append(parts, current.String())
-		afterDash = append(afterDash, currentAfterDash)
-	}
-
-	return parts, afterDash
 }
 
 func comparePrerelease(a, b string) int {
