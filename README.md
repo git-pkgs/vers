@@ -124,6 +124,17 @@ vers.ValidWithScheme("1:2.3.4-1", "deb") // true
 v, _ = vers.NormalizeWithScheme("01!02.0RC1", "pypi") // "1!2.0rc1"
 ```
 
+For PyPI versions, `NormalizeWithScheme` preserves the number of release
+components. Use `PEP440ComparisonKey` for map lookups that should match
+equivalent versions. It returns an error for invalid versions.
+
+```go
+key, _ := vers.PEP440ComparisonKey("2.0.0RC1") // "2rc1"
+seen := map[string]bool{key: true}
+other, _ := vers.PEP440ComparisonKey("2rc1")
+fmt.Println(seen[other]) // true
+```
+
 ### Find a Baseline Version and Repository Tags
 
 `MinimumVersion` returns an inclusive lower bound only when that exact version
