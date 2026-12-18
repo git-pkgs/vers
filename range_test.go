@@ -546,7 +546,7 @@ func TestIntersectVersStringRoundTrips(t *testing.T) {
 				t.Errorf("ToVersString = %q, want %q", got, tt.want)
 			}
 			if out.IsEmpty() {
-				// "vers:maven/" parses as every version, so there is no reparse to compare.
+				// "vers:maven/" does not parse, so there is no reparse to compare.
 				for _, v := range versions {
 					if out.Contains(v) {
 						t.Errorf("empty intersection contains %s", v)
@@ -661,7 +661,7 @@ func TestRangeUnionInheritsScheme(t *testing.T) {
 		t.Errorf("Intersect scheme (reversed) = %q, want pypi", got)
 	}
 
-	typedEmpty, _ := Parse("vers:pypi/")
+	typedEmpty := &Range{Scheme: "pypi"}
 	if got := typedEmpty.Union(generic).Scheme; got != "pypi" {
 		t.Errorf("Union with typed empty operand scheme = %q, want pypi", got)
 	}
