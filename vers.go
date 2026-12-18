@@ -270,7 +270,8 @@ func Empty() *Range {
 	return NewRange([]Interval{EmptyInterval()})
 }
 
-// ToVersString converts a Range back to a vers URI string.
+// ToVersString converts a Range back to a vers URI string. See
+// Parser.ToVersString for what an empty Range gives.
 func ToVersString(r *Range, scheme string) string {
 	return defaultParser.ToVersString(r, scheme)
 }

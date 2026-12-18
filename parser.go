@@ -256,6 +256,11 @@ func (p *Parser) parseNative(constraint string, scheme string) (*Range, error) {
 
 // ToVersString converts a Range back to a vers URI string. The scheme is
 // canonicalized; when the range already has a scheme it takes precedence.
+//
+// VERS has no empty range. An empty Range gives "vers:<scheme>/", which Parse
+// rejects, or "vers:npm/<0.0.0-0" for npm, so check IsEmpty first. IsEmpty
+// orders versions by the Range's own Scheme, so set it before checking when
+// the scheme is only passed here.
 func (p *Parser) ToVersString(r *Range, scheme string) string {
 	if r.Scheme != "" {
 		scheme = r.Scheme
