@@ -203,11 +203,12 @@ func classifyVersionWithScheme(version, scheme string) (bool, bool) {
 
 func mavenVersionIsPrerelease(version string) bool {
 	releaseOrder := mavenQualifierOrder[""]
-	for _, component := range parseMavenVersion(version) {
+	var buf mavenBuffer
+	for _, component := range buf.parse(version) {
 		if component.isNumeric {
 			continue
 		}
-		order, _ := getMavenQualifierOrder(component.qualifier)
+		order, _ := getMavenQualifierOrder(component.value)
 		if order < releaseOrder {
 			return true
 		}
