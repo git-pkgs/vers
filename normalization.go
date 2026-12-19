@@ -127,6 +127,27 @@ func normalizeSemverLike(s string, preserveV bool) string {
 	return result
 }
 
+// PEP440ComparisonKey returns a map key for a PEP 440 version.
+// It omits trailing zero components of the release so that equivalent
+// versions such as "2rc1" and "2.0.0RC1" share a key. For ordering,
+// use [CompareWithScheme] with the "pypi" scheme.
+func PEP440ComparisonKey(version string) (string, error) {
+	version = strings.TrimSpace(version)
+	v, ok := parsePEP440(version)
+	if !ok {
+		return "", fmt.Errorf("invalid %s version: %s", schemePyPI, version)
+	}
+
+	for {
+		last := strings.LastIndexByte(v.release, '.')
+		if last < 0 || cmpNumStr(v.release[last+1:], "0") != 0 {
+			break
+		}
+		v.release = v.release[:last]
+	}
+	return formatPEP440(v), nil
+}
+
 func formatPEP440(v pep440Version) string {
 	var result strings.Builder
 	if cmpNumStr(v.epoch, "0") != 0 {

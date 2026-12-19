@@ -153,6 +153,26 @@ func TestPyPICompareEqual(t *testing.T) {
 	}
 }
 
+func TestPEP440ComparisonKey(t *testing.T) {
+	tests := []struct{ version, want string }{
+		{"2", "2"},
+		{"V2.0.0.0", "2"},
+		{"2.0.0RC1", "2rc1"},
+		{"00.00.000", "0"},
+		{"1.0.010.00", "1.0.10"},
+		{" 01!02.00-preview1.post.dev+ABC_00 ", "1!2rc1.post0.dev0+abc.0"},
+	}
+	for _, tt := range tests {
+		got, err := PEP440ComparisonKey(tt.version)
+		if err != nil || got != tt.want {
+			t.Errorf("PEP440ComparisonKey(%q) = %q, %v, want %q, nil", tt.version, got, err, tt.want)
+		}
+	}
+	if _, err := PEP440ComparisonKey("2..0"); err == nil {
+		t.Error("PEP440ComparisonKey accepted an invalid version")
+	}
+}
+
 func TestPyPICompareEpoch(t *testing.T) {
 	tests := []struct {
 		a, b string
