@@ -83,6 +83,7 @@ func compareCargoBuildIdentifier(a, b string) int {
 }
 
 func compareGo(a, b string) int {
+	// Two bare versions may be ones parseGoVersion rejects, such as "1.21rc1".
 	if !strings.HasPrefix(a, "v") && !strings.HasPrefix(b, "v") {
 		return compareSemver(a, b)
 	}
@@ -106,11 +107,9 @@ func compareGo(a, b string) int {
 	return compareSemverPrereleaseStrings(left.pre, right.pre)
 }
 
+// parseGoVersion follows golang.org/x/mod/semver, except that the leading 'v' is optional.
 func parseGoVersion(version string) (semverValue, bool) {
-	if len(version) < 2 || version[0] != 'v' {
-		return semverValue{}, false
-	}
-	version = version[1:]
+	version = strings.TrimPrefix(version, "v")
 	coreEnd := strings.IndexAny(version, "-+")
 	if coreEnd < 0 {
 		coreEnd = len(version)

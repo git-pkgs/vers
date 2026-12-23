@@ -75,6 +75,7 @@ func constraintOperator(s string) string {
 
 // trimVPrefixForScheme drops a leading 'v' or 'V' only when the scheme compares
 // the version equal without it, because Contains gets versions with their prefix.
+// Go versions keep it: they are written with a 'v' and compare equal without it.
 func trimVPrefixForScheme(version, scheme string) string {
 	if scheme == schemeGo || scheme == schemeGolang || scheme == schemeBazel {
 		return version

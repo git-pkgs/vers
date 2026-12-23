@@ -297,6 +297,57 @@ func TestSchemeAwareSharedAPIs(t *testing.T) {
 	}
 }
 
+func TestGoVersionPrefixIsOptional(t *testing.T) {
+	// Ascending; both forms of each version take its place in the order.
+	ordered := []string{
+		"0.0.0-20200101000000-abcdef123456", "1.0.0", "1.2.3-rc.1", "1.2.3", "1.2.4+incompatible", "1.10", "2", "99.0.0",
+	}
+	for i, a := range ordered {
+		for j, b := range ordered {
+			for _, pair := range [][2]string{{a, b}, {"v" + a, b}, {a, "v" + b}, {"v" + a, "v" + b}} {
+				if got, want := CompareWithScheme(pair[0], pair[1], "golang"), cmpInt(i, j); got != want {
+					t.Errorf("CompareWithScheme(%q, %q, golang) = %d, want %d", pair[0], pair[1], got, want)
+				}
+			}
+		}
+	}
+
+	for _, tt := range []struct {
+		a, b string
+		want int
+	}{
+		{"1.21rc1", "1.21.5", -1},
+		{"1.21rc1", "1.20.0", 1},
+		{"vv1.2.3", "1.0.0", -1},
+		{"v", "0.0.0", -1},
+	} {
+		if got := CompareWithScheme(tt.a, tt.b, "golang"); got != tt.want {
+			t.Errorf("CompareWithScheme(%q, %q, golang) = %d, want %d", tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
+func TestGoRangeContainsBothPrefixForms(t *testing.T) {
+	for _, uri := range []string{
+		"vers:golang/>=10.11.0-rc1|<10.11.12", "vers:golang/>=v10.11.0-rc1|<v10.11.12",
+	} {
+		r, err := Parse(uri)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for version, want := range map[string]bool{"10.10.9": false, "10.11.0": true, "10.11.12": false} {
+			for _, v := range []string{version, "v" + version} {
+				if got := r.Contains(v); got != want {
+					t.Errorf("%s Contains(%q) = %v, want %v", uri, v, got, want)
+				}
+			}
+		}
+		if got, want := ToVersString(r, "golang"), strings.Replace(uri, "golang", "go", 1); got != want {
+			t.Errorf("ToVersString() = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestSemverComparisonTrimsWhitespace(t *testing.T) {
 	for _, scheme := range []string{"semver", "hex", "cargo", "npm"} {
 		if got := CompareWithScheme(" 1.0.0 ", "1.0.0", scheme); got != 0 {
