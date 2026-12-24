@@ -349,16 +349,19 @@ func compareFuncFor(scheme string) func(a, b string) int {
 	switch scheme {
 	case schemeBazel:
 		return compareBazel
-	case schemeSemVer, schemeHex, schemeElixir, schemeNginx, schemeNPM:
+	case schemeSemVer, schemeHex, schemeElixir, schemeNPM:
+		return func(a, b string) int { return orderInvalid(compareSemver(a, b), a, b, schemeSemVer) }
+	case schemeNginx:
 		return compareSemver
 	case schemeCargo:
-		return compareCargo
+		return func(a, b string) int { return orderInvalid(compareCargo(a, b), a, b, schemeCargo) }
 	case schemeGo, schemeGolang:
 		return compareGo
 	case schemeComposer:
 		return compareComposer
 	case schemePub:
-		return comparePub
+		// pub accepts only x.y.z, but "1.2" and "v1.2.0" still name one version.
+		return func(a, b string) int { return orderInvalid(comparePub(a, b), a, b, schemeSemVer) }
 	case schemeGem, schemeRubyGems:
 		return compareGem
 	case schemeDeb, schemeDebian:
@@ -366,11 +369,11 @@ func compareFuncFor(scheme string) func(a, b string) int {
 	case schemeRPM:
 		return compareRPM
 	case schemeNuGet:
-		return compareNuGet
+		return func(a, b string) int { return orderInvalid(compareNuGet(a, b), a, b, schemeNuGet) }
 	case schemeMaven:
 		return compareMaven
 	case schemePyPI:
-		return comparePyPI
+		return func(a, b string) int { return orderInvalid(comparePyPI(a, b), a, b, schemePyPI) }
 	case schemeLexicographic:
 		return cmpString
 	case schemeDatetime:
@@ -378,7 +381,7 @@ func compareFuncFor(scheme string) func(a, b string) int {
 	case schemeIntDot:
 		return compareIntDot
 	case schemeAPK, schemeAlpine:
-		return compareAPK
+		return func(a, b string) int { return orderInvalid(compareAPK(a, b), a, b, schemeAPK) }
 	case schemeGentoo:
 		return compareGentoo
 	case schemeALPM:
@@ -388,8 +391,56 @@ func compareFuncFor(scheme string) func(a, b string) int {
 	case schemeOpenSSL:
 		return compareOpenSSL
 	default:
-		return CompareVersions
+		return func(a, b string) int { return orderInvalid(CompareVersions(a, b), a, b, schemeSemVer) }
 	}
+}
+
+// orderInvalid returns c, the result of comparing a with b, unless it is 0 for
+// two different versions of which at least one is invalid for the scheme. An
+// invalid version sorts before a valid one, and two sort by their text.
+func orderInvalid(c int, a, b, scheme string) int {
+	if c != 0 || a == b {
+		return c
+	}
+	validA, validB := validVersionForScheme(a, scheme), validVersionForScheme(b, scheme)
+	switch {
+	case validA && validB:
+		return 0
+	case validA:
+		return 1
+	case validB:
+		return -1
+	default:
+		return cmpText(a, b)
+	}
+}
+
+// cmpText compares two strings byte by byte, and runs of digits as numbers, so
+// "1.0_9" sorts before "1.0_10". Only identical strings are equal.
+func cmpText(a, b string) int {
+	restA, restB := a, b
+	for restA != "" && restB != "" {
+		numA, numB := leadingDigits(restA), leadingDigits(restB)
+		if numA == "" || numB == "" {
+			if restA[0] != restB[0] {
+				return cmpInt(int(restA[0]), int(restB[0]))
+			}
+			restA, restB = restA[1:], restB[1:]
+			continue
+		}
+		if c := cmpNumStr(numA, numB); c != 0 {
+			return c
+		}
+		restA, restB = restA[len(numA):], restB[len(numB):]
+	}
+	if c := cmpInt(len(restA), len(restB)); c != 0 {
+		return c
+	}
+	return cmpString(a, b)
+}
+
+func leadingDigits(s string) string {
+	return s[:len(s)-len(strings.TrimLeft(s, "0123456789"))]
 }
 
 // consistentOrderFor returns a test for the versions that compareFuncFor's
