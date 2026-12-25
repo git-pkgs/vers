@@ -349,10 +349,8 @@ func compareFuncFor(scheme string) func(a, b string) int {
 	switch scheme {
 	case schemeBazel:
 		return compareBazel
-	case schemeSemVer, schemeHex, schemeElixir, schemeNPM:
+	case schemeSemVer, schemeHex, schemeElixir, schemeNginx, schemeNPM:
 		return func(a, b string) int { return orderInvalid(compareSemver(a, b), a, b, schemeSemVer) }
-	case schemeNginx:
-		return compareSemver
 	case schemeCargo:
 		return func(a, b string) int { return orderInvalid(compareCargo(a, b), a, b, schemeCargo) }
 	case schemeGo, schemeGolang:
@@ -365,7 +363,7 @@ func compareFuncFor(scheme string) func(a, b string) int {
 	case schemeGem, schemeRubyGems:
 		return compareGem
 	case schemeDeb, schemeDebian:
-		return compareDebian
+		return func(a, b string) int { return orderInvalid(compareDebian(a, b), a, b, schemeDeb) }
 	case schemeRPM:
 		return compareRPM
 	case schemeNuGet:
@@ -444,8 +442,9 @@ func leadingDigits(s string) string {
 }
 
 // consistentOrderFor returns a test for the versions that compareFuncFor's
-// comparison orders consistently: it compares them by a parsed key alone,
-// so it is transitive over any set of them. It returns nil for schemes
+// comparison orders consistently: it compares them by a parsed key, and
+// orderInvalid breaks ties within one key by validity and then by text, so
+// it is transitive over any set of them. It returns nil for schemes
 // with no such test. Versions that fail it reach fallback comparisons that
 // can order three versions in a cycle.
 func consistentOrderFor(scheme string) func(version string) bool {

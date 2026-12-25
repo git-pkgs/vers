@@ -7,6 +7,7 @@ import (
 
 var invalidOrderSchemes = []string{
 	schemeSemVer, schemeNPM, schemeHex, schemeElixir, schemeCargo, schemeNuGet, schemePyPI, schemeAPK, schemeAlpine,
+	schemeDeb, schemeDebian, schemeNginx,
 }
 
 // genericSchemes accept or compare more than their rules allow, so a tie between
@@ -27,6 +28,10 @@ func TestInvalidVersionsAreOrdered(t *testing.T) {
 		{schemeHex, "1.0_a", "1.0_b", -1},
 		{schemeCargo, "1.0", "1.0_p1", 1},
 		{schemePyPI, "1.0", "1.x-dev", 1},
+		{schemeDeb, "1.0", "1.0-", 1},
+		{schemeDeb, "1.00", "1.0-", 1},
+		{schemeDebian, "1.0-", "1.0_", -1},
+		{schemeNginx, "1.1.1a-r0", "1.1.1b-r0", -1},
 		{schemePub, "1.1.1a-r0", "1.1.1b-r0", -1},
 		{"swift", "1.1.1a-r0", "1.1.1b-r0", -1},
 
@@ -45,6 +50,9 @@ func TestInvalidVersionsAreOrdered(t *testing.T) {
 		{schemeCargo, "1.2", "1.2.0", 0},
 		{schemePyPI, "1.0", "1.0.0", 0},
 		{schemePyPI, "1.0-alpha1", "1.0a1", 0},
+		{schemeDeb, "1.0", "1.00", 0},
+		{schemeDeb, "0:1.0-1", "1.0-1", 0},
+		{schemeNginx, "1.2", "1.2.0", 0},
 		{schemePub, "v1.2", "1.2.0", 0},
 		{"swift", "v1.2", "1.2.0", 0},
 	}
