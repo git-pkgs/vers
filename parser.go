@@ -546,10 +546,17 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 		var allIntervals []Interval
 		var allExclusions []string
 		var allRaw []Interval
+		var prereleases []Interval
 		for _, part := range parts {
 			r, err := p.parseNpmRange(strings.TrimSpace(part))
 			if err != nil {
 				return nil, err
+			}
+			if r.prereleaseIntervals != nil && prereleases == nil {
+				prereleases = append([]Interval{}, allIntervals...)
+			}
+			if prereleases != nil {
+				prereleases = append(prereleases, r.intervalsFor(true)...)
 			}
 			if r.IsEmpty() {
 				continue
@@ -562,13 +569,14 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 				allRaw = append(allRaw, r.Intervals...)
 			}
 		}
-		if len(allIntervals) == 0 {
+		if len(allIntervals) == 0 && len(prereleases) == 0 {
 			return &Range{}, nil
 		}
 		return &Range{
-			Intervals:      mergeIntervals(allIntervals, CompareVersions),
-			Exclusions:     allExclusions,
-			RawConstraints: allRaw,
+			Intervals:           mergeIntervals(allIntervals, CompareVersions),
+			prereleaseIntervals: mergeIntervals(prereleases, compareSemver),
+			Exclusions:          allExclusions,
+			RawConstraints:      allRaw,
 		}, nil
 	}
 
@@ -589,7 +597,7 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 			}
 			result = result.Intersect(r)
 		}
-		if result.IsEmpty() {
+		if result.IsEmpty() && len(result.prereleaseIntervals) == 0 {
 			return &Range{}, nil
 		}
 		// Per-comparator constraints would serialize as a union.
@@ -714,8 +722,16 @@ func (p *Parser) parseCaretRange(version string) (*Range, error) {
 	if version == "" || version == "*" || version == "x" || version == "X" {
 		return Unbounded(), nil
 	}
+	// Keep the existing x-range for ordinary matching and VERS output.
+	// With prereleases, ^1.2.x has the bounds of ^1.2, not 1.2.x.
+	var wildcard *Range
 	if strings.HasSuffix(version, ".x") || strings.HasSuffix(version, ".X") || strings.HasSuffix(version, ".*") {
-		return p.parseXRange(version)
+		r, err := p.parseXRange(version)
+		if err != nil || r.IsUnbounded() {
+			return r, err
+		}
+		wildcard = r
+		version = strings.TrimRight(version, ".xX*")
 	}
 
 	v, err := ParseVersion(version)
@@ -736,9 +752,24 @@ func (p *Parser) parseCaretRange(version string) (*Range, error) {
 		upper = fmt.Sprintf("0.0.%d", v.Patch+1)
 	}
 
-	return NewRange([]Interval{
-		NewInterval(version, upper, true, false),
-	}), nil
+	r := semverShorthand(version, upper, v)
+	if wildcard != nil {
+		wildcard.prereleaseIntervals = r.prereleaseIntervals
+		return wildcard, nil
+	}
+	return r, nil
+}
+
+// semverShorthand excludes prereleases of the next release. A partial
+// lower bound starts at the first prerelease of its expanded version.
+func semverShorthand(version, upper string, v *VersionInfo) *Range {
+	r := NewRange([]Interval{NewInterval(version, upper, true, false)})
+	lower := version
+	if isPartialNpmVersion(version) {
+		lower = fmt.Sprintf("%d.%d.%d-0", v.Major, v.Minor, v.Patch)
+	}
+	r.prereleaseIntervals = []Interval{NewInterval(lower, upper+"-0", true, false)}
+	return r
 }
 
 // ~1.2.3 := >=1.2.3 <1.3.0
@@ -771,9 +802,7 @@ func (p *Parser) parseTildeRange(version string) (*Range, error) {
 		upper = fmt.Sprintf("%d.0.0", v.Major+1)
 	}
 
-	r := NewRange([]Interval{
-		NewInterval(version, upper, true, false),
-	})
+	r := semverShorthand(version, upper, v)
 	if v.Prerelease != "" {
 		baseVersion := fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch)
 		nextPatch := fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch+1)
@@ -813,6 +842,14 @@ func (p *Parser) parseNpmPartialRange(version, operator string) (*Range, error) 
 	default:
 		return nil, fmt.Errorf("invalid operator for npm partial range: %s", operator)
 	}
+	expanded := r.Intervals[0]
+	if expanded.Min != "" {
+		expanded.Min += "-0"
+	}
+	if expanded.Max != "" {
+		expanded.Max += "-0"
+	}
+	r.prereleaseIntervals = []Interval{expanded}
 	// Keep the established native-to-VERS rendering while containment uses
 	// the expanded interval above.
 	hasWildcard := strings.ContainsAny(version, "xX*")
@@ -914,7 +951,22 @@ func (p *Parser) parseNpmHyphenRange(lower, upper string) (*Range, error) {
 		}
 		maxInclusive = false
 	}
-	return NewRange([]Interval{NewInterval(min, max, true, maxInclusive)}), nil
+	expanded := NewInterval(min, max, true, maxInclusive)
+	r := NewRange([]Interval{expanded})
+
+	// With includePrerelease, even a full release at the lower end of a
+	// hyphen range starts at -0. Explicit prerelease bounds stay literal.
+	if base, _, _ := strings.Cut(min, "+"); base != "" && !strings.Contains(base, "-") {
+		expanded.Min = base + "-0"
+	}
+	if !maxInclusive && max != "" {
+		expanded.Max += "-0"
+	} else if v, err := ParseVersion(max); err == nil && v.Prerelease == "" {
+		expanded.Max = fmt.Sprintf("%d.%d.%d-0", v.Major, v.Minor, v.Patch+1)
+		expanded.MaxInclusive = false
+	}
+	r.prereleaseIntervals = []Interval{expanded}
+	return r, nil
 }
 
 // gem: ~> 1.2, >= 1.0, < 2.0

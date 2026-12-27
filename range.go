@@ -17,6 +17,10 @@ type Range struct {
 	// Scheme is the versioning scheme this range was parsed under.
 	// It selects the comparison rules used by Contains. Empty means generic.
 	Scheme string
+
+	// Native npm and Cargo shorthand has different bounds when prereleases
+	// are included. nil means the regular intervals apply in both modes.
+	prereleaseIntervals []Interval
 }
 
 // NewRange creates a new Range from intervals.
@@ -26,11 +30,35 @@ func NewRange(intervals []Interval) *Range {
 
 // Contains checks if the range contains the given version.
 func (r *Range) Contains(version string) bool {
-	return r.contains(version, nil)
+	return r.contains(version, nil, false)
+}
+
+// ContainsIncludingPrereleases is like Contains, but lets npm and Cargo
+// prereleases match by version order even when no bound has a prerelease
+// on the same major, minor, and patch. The version must be valid for the
+// scheme (for example, "=1.2.3" is a constraint, not an npm version).
+// Exclusions still apply.
+func (r *Range) ContainsIncludingPrereleases(version string) bool {
+	return r.contains(version, nil, true)
+}
+
+func (r *Range) intervalsFor(includePrereleases bool) []Interval {
+	if includePrereleases && r.prereleaseIntervals != nil {
+		return r.prereleaseIntervals
+	}
+	return r.Intervals
+}
+
+// Keep an empty result distinct from nil, which selects the regular bounds.
+func mergePrereleaseIntervals(intervals []Interval) []Interval {
+	if merged := mergeIntervals(intervals, compareSemver); merged != nil {
+		return merged
+	}
+	return []Interval{}
 }
 
 // contains tries first, one of r.Intervals, before scanning the rest.
-func (r *Range) contains(version string, first *Interval) bool {
+func (r *Range) contains(version string, first *Interval, includePrereleases bool) bool {
 	scheme := canonicalScheme(r.Scheme)
 	cmp := compareFuncFor(r.Scheme)
 	if scheme == schemeBazel && !validVersionForScheme(version, scheme) {
@@ -40,7 +68,11 @@ func (r *Range) contains(version string, first *Interval) bool {
 		cmp = compareSemver
 	}
 	if scheme == schemeNPM || scheme == schemeCargo {
-		if _, err := ParseVersion(version); err != nil {
+		if includePrereleases {
+			if !validVersionForScheme(version, scheme) {
+				return false
+			}
+		} else if _, err := ParseVersion(version); err != nil {
 			return false
 		}
 	}
@@ -58,11 +90,11 @@ func (r *Range) contains(version string, first *Interval) bool {
 		}
 	}
 
-	if first != nil && intervalContains(*first, version, scheme, cmp) {
+	if first != nil && intervalContains(*first, version, scheme, cmp, includePrereleases) {
 		return true
 	}
-	for _, interval := range r.Intervals {
-		if intervalContains(interval, version, scheme, cmp) {
+	for _, interval := range r.intervalsFor(includePrereleases) {
+		if intervalContains(interval, version, scheme, cmp, includePrereleases) {
 			return true
 		}
 	}
@@ -70,7 +102,7 @@ func (r *Range) contains(version string, first *Interval) bool {
 	return false
 }
 
-func intervalContains(interval Interval, version, scheme string, cmp func(a, b string) int) bool {
+func intervalContains(interval Interval, version, scheme string, cmp func(a, b string) int, includePrereleases bool) bool {
 	contains := interval.containsCmp(version, cmp)
 	switch scheme {
 	case schemePyPI:
@@ -78,8 +110,8 @@ func intervalContains(interval Interval, version, scheme string, cmp func(a, b s
 	case schemeComposer:
 		contains = composerIntervalContains(interval, version)
 	}
-	if contains && (scheme == schemeNPM || scheme == schemeCargo) && !semverIntervalAllowsPrerelease(interval, version) {
-		contains = false
+	if contains && !includePrereleases && (scheme == schemeNPM || scheme == schemeCargo) {
+		return semverIntervalAllowsPrerelease(interval, version)
 	}
 	return contains
 }
@@ -270,7 +302,7 @@ func (r *Range) MinimumVersion() (string, bool) {
 		}
 		if interval.Max != "" && cmp(interval.Min, interval.Max) == 0 &&
 			interval.MinInclusive && interval.MaxInclusive &&
-			!r.contains(interval.Min, &r.Intervals[i]) {
+			!r.contains(interval.Min, &r.Intervals[i], false) {
 			continue
 		}
 		if !found || cmp(interval.Min, minimum) < 0 {
@@ -289,6 +321,15 @@ func (r *Range) MinimumVersion() (string, bool) {
 // have that verified.
 func (r *Range) Union(other *Range) *Range {
 	left, right := rangesWithCommonScheme(r, other)
+	result := left.union(right)
+	if left.prereleaseIntervals != nil || right.prereleaseIntervals != nil {
+		all := slices.Concat(left.intervalsFor(true), right.intervalsFor(true))
+		result.prereleaseIntervals = mergePrereleaseIntervals(all)
+	}
+	return result
+}
+
+func (left *Range) union(right *Range) *Range {
 	if left.IsEmpty() {
 		return right
 	}
@@ -310,12 +351,12 @@ func (r *Range) Union(other *Range) *Range {
 	// independently supply the excluded version.
 	var exclusions []string
 	for _, e := range left.Exclusions {
-		if !right.Contains(e) {
+		if !right.ContainsIncludingPrereleases(e) {
 			exclusions = append(exclusions, e)
 		}
 	}
 	for _, e := range right.Exclusions {
-		if left.Contains(e) || containsExclusion(exclusions, e, cmp) {
+		if left.ContainsIncludingPrereleases(e) || containsExclusion(exclusions, e, cmp) {
 			continue
 		}
 		exclusions = append(exclusions, e)
@@ -446,7 +487,8 @@ func intersectByLookup(left, right []Interval, scheme string) ([]Interval, bool)
 func (r *Range) Intersect(other *Range) *Range {
 	left, right := rangesWithCommonScheme(r, other)
 
-	if left.IsEmpty() || right.IsEmpty() {
+	hasPrereleaseBounds := left.prereleaseIntervals != nil || right.prereleaseIntervals != nil
+	if !hasPrereleaseBounds && (left.IsEmpty() || right.IsEmpty()) {
 		return &Range{Scheme: left.Scheme}
 	}
 
@@ -464,6 +506,10 @@ func (r *Range) Intersect(other *Range) *Range {
 	}
 
 	result := &Range{Intervals: merged, Exclusions: exclusions, Scheme: left.Scheme}
+	if hasPrereleaseBounds {
+		pairs := intersectPairs(left.intervalsFor(true), right.intervalsFor(true), schemeNPM)
+		result.prereleaseIntervals = mergePrereleaseIntervals(pairs)
+	}
 
 	// A lower and an upper bound join into one range (">=1|<2"); anything else joined is a union.
 	leftRaw, rightRaw := constraintsForVers(left), constraintsForVers(right)
@@ -530,9 +576,9 @@ func rangesWithCommonScheme(a, b *Range) (*Range, *Range) {
 }
 
 // Exclude returns a Range that excludes the given version. If the range does
-// not contain the version, the receiver is returned unchanged.
+// not contain the version even when including prereleases, it returns the receiver.
 func (r *Range) Exclude(version string) *Range {
-	if !r.Contains(version) {
+	if !r.contains(version, nil, true) {
 		return r
 	}
 
@@ -540,12 +586,9 @@ func (r *Range) Exclude(version string) *Range {
 	copy(exclusions, r.Exclusions)
 	exclusions = append(exclusions, version)
 
-	return &Range{
-		Intervals:      r.Intervals,
-		Exclusions:     exclusions,
-		RawConstraints: r.RawConstraints,
-		Scheme:         r.Scheme,
-	}
+	result := *r
+	result.Exclusions = exclusions
+	return &result
 }
 
 // String returns a string representation of the range.
