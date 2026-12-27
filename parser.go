@@ -585,6 +585,11 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 		if err := p.checkConstraints(len(parts)); err != nil {
 			return nil, err
 		}
+		for _, part := range parts {
+			if strings.Contains(part, " - ") {
+				return nil, fmt.Errorf("invalid npm range: a hyphen range cannot be combined with another comparator: %s", s)
+			}
+		}
 		var result *Range
 		for _, part := range parts {
 			r, err := p.parseNpmSingleRange(part)
@@ -664,6 +669,16 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 	if s == "-" {
 		return nil, fmt.Errorf("invalid npm range: hyphen without a version on both sides")
 	}
+	// Hyphen range: 1.2.3 - 2.0.0
+	if strings.Contains(s, " - ") {
+		parts := strings.SplitN(s, " - ", 2) //nolint:mnd
+		lower, upper := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		if strings.ContainsAny(lower+upper, "<>^~! ") {
+			return nil, fmt.Errorf("invalid npm range: each side of a hyphen range is a version: %s", s)
+		}
+		return p.parseNpmHyphenRange(lower, upper)
+	}
+
 	// Caret range: ^1.2.3
 	if strings.HasPrefix(s, "^") {
 		return p.parseCaretRange(s[1:])
@@ -675,12 +690,6 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 	}
 	if strings.HasPrefix(s, "~") {
 		return p.parseTildeRange(strings.TrimSpace(s[1:]))
-	}
-
-	// Hyphen range: 1.2.3 - 2.0.0
-	if strings.Contains(s, " - ") {
-		parts := strings.SplitN(s, " - ", 2) //nolint:mnd
-		return p.parseNpmHyphenRange(strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]))
 	}
 
 	// X-range: 1.x, 1.2.x (also handle operator + x-range like >=1.x)

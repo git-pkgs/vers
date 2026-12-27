@@ -236,8 +236,6 @@ func TestParseNpmIntersectionToVers(t *testing.T) {
 		{"<2.x >=1.0.0", "vers:npm/>=1.0.0|<2.0.0", []string{"1.9.0"}, []string{"2.5.0"}},
 		{"^1.2.3 >=1.5.0", "vers:npm/>=1.5.0|<2.0.0", []string{"1.5.0"}, []string{"1.4.0", "2.0.0"}},
 		{">=1.0.0 <2.0.0 || >=3.0.0 >=3.1.0", "vers:npm/>=1.0.0|<2.0.0|>=3.1.0", []string{"1.5.0", "3.1.0"}, []string{"3.0.0"}},
-		{"1.2.3 - 2.0.0 <1.5.0", "vers:npm/>=1.2.3|<1.5.0", []string{"1.4.0"}, []string{"1.7.0"}},
-		{">=1.4.0 1.2.3 - 2.0.0", "vers:npm/>=1.4.0|<=2.0.0", []string{"2.0.0"}, []string{"1.3.0", "2.0.1"}},
 		{"1.0.0 || >=2.0.0 <1.0.0", "vers:npm/1.0.0", []string{"1.0.0"}, []string{"2.0.0"}},
 		{"1.1.2 1.2.2", "vers:npm/<0.0.0-0", nil, []string{"1.1.2", "1.2.2", "999.0.0"}},
 		{">=1.0.0 ^1.2.3 <1.1.0", "vers:npm/<0.0.0-0", nil, []string{"1.0.5", "1.2.3"}},
@@ -952,5 +950,38 @@ func TestNpmParseManyClauses(t *testing.T) {
 	}
 	if r == nil || r.IsEmpty() {
 		t.Error("expected non-empty range")
+	}
+}
+
+func TestParseNpmHyphenRangeOnlyAsAWholeComparatorSet(t *testing.T) {
+	for _, input := range []string{
+		"1.2.3 - 2.3.4 <2.0.0",
+		"<2.0.0 1.2.3 - 2.3.4",
+		"1.2.3 - 2.3.4 >=1.5.0",
+		"1.2.3 - 2.3.4 ^1.0.0",
+		"1.2.3 - 2.3.4 5.0.0",
+		"1.2.3 - <2.0.0",
+		"^1.0.0 - 2.0.0",
+		"1 - 2 - 3",
+	} {
+		if r, err := ParseNative(input, "npm"); err == nil {
+			t.Errorf("ParseNative(%q, npm) = %v, want an error", input, r)
+		}
+	}
+
+	for input, version := range map[string]string{
+		"1.2.3 - 2.3.4":                  "2.3.4",
+		"1.2.3 - 2.3.4 || <1.0.0":        "0.5.0",
+		"1.2.3 - 2.3.4 || 5.0.0 - 6.0.0": "5.5.0",
+		"1 - 2":                          "2.9.0",
+	} {
+		r, err := ParseNative(input, "npm")
+		if err != nil {
+			t.Errorf("ParseNative(%q, npm): %v", input, err)
+			continue
+		}
+		if !r.Contains(version) {
+			t.Errorf("ParseNative(%q, npm) does not contain %s", input, version)
+		}
 	}
 }
