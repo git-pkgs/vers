@@ -98,7 +98,13 @@ fmt.Println(ok)  // true
 For npm and Cargo, `Contains` and `Satisfies` accept a prerelease only if a
 bound in the matching interval has a prerelease with the same major, minor
 and patch. To include valid prereleases by version order, use the following
-methods. The bounds and explicit exclusions still apply.
+methods. The version must be valid for the scheme. For instance, pass
+`1.2.3` as the version and `=1.2.3` as the constraint.
+
+Native shorthand keeps its prerelease boundaries. With prereleases enabled,
+`1.x` includes `1.0.0-alpha` and stops before `2.0.0-0`. The explicit range
+`>=1.0.0 <2.0.0` excludes `1.0.0-alpha` and includes `2.0.0-alpha`.
+Explicit exclusions apply in both modes.
 
 ```go
 r, _ := vers.ParseNative("<3.0.0", "npm")

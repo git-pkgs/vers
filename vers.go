@@ -69,7 +69,8 @@ func Satisfies(version, constraint, scheme string) (bool, error) {
 }
 
 // SatisfiesIncludingPrereleases parses the constraint as Satisfies does and
-// checks the version with [Range.ContainsIncludingPrereleases].
+// checks the version with [Range.ContainsIncludingPrereleases]. The version
+// must be valid for the scheme.
 func SatisfiesIncludingPrereleases(version, constraint, scheme string) (bool, error) {
 	return satisfies(version, constraint, scheme, true)
 }
