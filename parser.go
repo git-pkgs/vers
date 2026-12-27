@@ -951,7 +951,22 @@ func (p *Parser) parseNpmHyphenRange(lower, upper string) (*Range, error) {
 		}
 		maxInclusive = false
 	}
-	return NewRange([]Interval{NewInterval(min, max, true, maxInclusive)}), nil
+	expanded := NewInterval(min, max, true, maxInclusive)
+	r := NewRange([]Interval{expanded})
+
+	// With includePrerelease, even a full release at the lower end of a
+	// hyphen range starts at -0. Explicit prerelease bounds stay literal.
+	if base, _, _ := strings.Cut(min, "+"); base != "" && !strings.Contains(base, "-") {
+		expanded.Min = base + "-0"
+	}
+	if !maxInclusive && max != "" {
+		expanded.Max += "-0"
+	} else if v, err := ParseVersion(max); err == nil && v.Prerelease == "" {
+		expanded.Max = fmt.Sprintf("%d.%d.%d-0", v.Major, v.Minor, v.Patch+1)
+		expanded.MaxInclusive = false
+	}
+	r.prereleaseIntervals = []Interval{expanded}
+	return r, nil
 }
 
 // gem: ~> 1.2, >= 1.0, < 2.0
