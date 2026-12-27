@@ -26,11 +26,18 @@ func NewRange(intervals []Interval) *Range {
 
 // Contains checks if the range contains the given version.
 func (r *Range) Contains(version string) bool {
-	return r.contains(version, nil)
+	return r.contains(version, nil, false)
+}
+
+// ContainsIncludingPrereleases is like Contains, but lets npm and Cargo
+// prereleases match by version order even when no bound has a prerelease
+// on the same major, minor, and patch. Exclusions still apply.
+func (r *Range) ContainsIncludingPrereleases(version string) bool {
+	return r.contains(version, nil, true)
 }
 
 // contains tries first, one of r.Intervals, before scanning the rest.
-func (r *Range) contains(version string, first *Interval) bool {
+func (r *Range) contains(version string, first *Interval, includePrereleases bool) bool {
 	scheme := canonicalScheme(r.Scheme)
 	cmp := compareFuncFor(r.Scheme)
 	if scheme == schemeBazel && !validVersionForScheme(version, scheme) {
@@ -40,7 +47,11 @@ func (r *Range) contains(version string, first *Interval) bool {
 		cmp = compareSemver
 	}
 	if scheme == schemeNPM || scheme == schemeCargo {
-		if _, err := ParseVersion(version); err != nil {
+		if includePrereleases {
+			if !validVersionForScheme(version, scheme) {
+				return false
+			}
+		} else if _, err := ParseVersion(version); err != nil {
 			return false
 		}
 	}
@@ -58,11 +69,11 @@ func (r *Range) contains(version string, first *Interval) bool {
 		}
 	}
 
-	if first != nil && intervalContains(*first, version, scheme, cmp) {
+	if first != nil && intervalContains(*first, version, scheme, cmp, includePrereleases) {
 		return true
 	}
 	for _, interval := range r.Intervals {
-		if intervalContains(interval, version, scheme, cmp) {
+		if intervalContains(interval, version, scheme, cmp, includePrereleases) {
 			return true
 		}
 	}
@@ -70,7 +81,7 @@ func (r *Range) contains(version string, first *Interval) bool {
 	return false
 }
 
-func intervalContains(interval Interval, version, scheme string, cmp func(a, b string) int) bool {
+func intervalContains(interval Interval, version, scheme string, cmp func(a, b string) int, includePrereleases bool) bool {
 	contains := interval.containsCmp(version, cmp)
 	switch scheme {
 	case schemePyPI:
@@ -78,8 +89,8 @@ func intervalContains(interval Interval, version, scheme string, cmp func(a, b s
 	case schemeComposer:
 		contains = composerIntervalContains(interval, version)
 	}
-	if contains && (scheme == schemeNPM || scheme == schemeCargo) && !semverIntervalAllowsPrerelease(interval, version) {
-		contains = false
+	if contains && !includePrereleases && (scheme == schemeNPM || scheme == schemeCargo) {
+		return semverIntervalAllowsPrerelease(interval, version)
 	}
 	return contains
 }
@@ -270,7 +281,7 @@ func (r *Range) MinimumVersion() (string, bool) {
 		}
 		if interval.Max != "" && cmp(interval.Min, interval.Max) == 0 &&
 			interval.MinInclusive && interval.MaxInclusive &&
-			!r.contains(interval.Min, &r.Intervals[i]) {
+			!r.contains(interval.Min, &r.Intervals[i], false) {
 			continue
 		}
 		if !found || cmp(interval.Min, minimum) < 0 {

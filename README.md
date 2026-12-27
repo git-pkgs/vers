@@ -95,6 +95,20 @@ ok, _ = vers.Satisfies("1.5.0", "^1.0.0", "npm")
 fmt.Println(ok)  // true
 ```
 
+For npm and Cargo, `Contains` and `Satisfies` accept a prerelease only if a
+bound in the matching interval has a prerelease with the same major, minor
+and patch. To include valid prereleases by version order, use the following
+methods. The bounds and explicit exclusions still apply.
+
+```go
+r, _ := vers.ParseNative("<3.0.0", "npm")
+r.Contains("1.7.0-alpha.2")                       // false
+r.ContainsIncludingPrereleases("1.7.0-alpha.2")   // true
+
+ok, _ := vers.SatisfiesIncludingPrereleases("1.7.0-alpha.2", "<3.0.0", "cargo")
+fmt.Println(ok)  // true
+```
+
 ### Compare Versions
 
 ```go

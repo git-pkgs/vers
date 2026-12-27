@@ -65,6 +65,16 @@ func ParseNative(constraint string, scheme string) (*Range, error) {
 // If scheme is empty, constraint is parsed as a vers URI.
 // Otherwise, constraint is parsed as native package manager syntax.
 func Satisfies(version, constraint, scheme string) (bool, error) {
+	return satisfies(version, constraint, scheme, false)
+}
+
+// SatisfiesIncludingPrereleases parses the constraint as Satisfies does and
+// checks the version with [Range.ContainsIncludingPrereleases].
+func SatisfiesIncludingPrereleases(version, constraint, scheme string) (bool, error) {
+	return satisfies(version, constraint, scheme, true)
+}
+
+func satisfies(version, constraint, scheme string, includePrereleases bool) (bool, error) {
 	var r *Range
 	var err error
 
@@ -77,7 +87,7 @@ func Satisfies(version, constraint, scheme string) (bool, error) {
 		return false, err
 	}
 
-	return r.Contains(version), nil
+	return r.contains(version, nil, includePrereleases), nil
 }
 
 // Compare compares two version strings.
