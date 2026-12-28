@@ -1014,3 +1014,54 @@ func TestParseNpmHyphenRangeOnlyAsAWholeComparatorSet(t *testing.T) {
 		}
 	}
 }
+
+func TestParseNpmRejectsAMalformedVersionInAnyComparator(t *testing.T) {
+	for _, input := range []string{
+		"1.2.3-<2",
+		"V1.2.3",
+		">=V1.2.3",
+		"01.2.3",
+		"1.02.3",
+		"1.2.03",
+		"^01.2.3",
+		"~1.02.3",
+		"1-alpha",
+		"1.2-alpha",
+		">=1-alpha",
+		"1.2.3-01",
+		"1.2.3-alpha..1",
+		"1.2.3-alpha.01",
+		"1.2.3+",
+		"<1.2.3-<2 || 2.0.0",
+	} {
+		if r, err := ParseNative(input, "npm"); err == nil {
+			t.Errorf("ParseNative(%q, npm) = %v, want an error", input, r)
+		}
+	}
+
+	for _, input := range []string{
+		"1.2.3",
+		"v1.2.3",
+		"=1.2.3",
+		">=1.2.3",
+		">= 1.2.3",
+		"1.2.3-alpha.1",
+		"1.2.3-0",
+		"1.2.3-a.0b",
+		"1.2.3+build.01",
+		"^0.0.3",
+		"^1.2.x",
+		"~1.2",
+		">=1.x",
+		"1.x",
+		"1.2.*",
+		"*",
+		"",
+		"1.2.3 || 2.x",
+		">=1.0.0 <2.0.0",
+	} {
+		if _, err := ParseNative(input, "npm"); err != nil {
+			t.Errorf("ParseNative(%q, npm): %v", input, err)
+		}
+	}
+}

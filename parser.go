@@ -670,6 +670,12 @@ func extractOperator(s string) (string, string) {
 	return "", s
 }
 
+// npmComparatorVersion returns the version of a single comparator, without its
+// operator.
+func npmComparatorVersion(comparator string) string {
+	return strings.TrimSpace(strings.TrimLeft(comparator, "^~<>=! "))
+}
+
 func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 	s = strings.TrimSpace(s)
 	if s == "-" {
@@ -683,6 +689,9 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 			return nil, fmt.Errorf("invalid npm range: each side of a hyphen range is a version: %s", s)
 		}
 		return p.parseNpmHyphenRange(lower, upper)
+	}
+	if version := npmComparatorVersion(s); version != "" && !validNpmHyphenEndpoint(version) {
+		return nil, fmt.Errorf("invalid npm range: not a valid version: %s", s)
 	}
 
 	// Caret range: ^1.2.3
