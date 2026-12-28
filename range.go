@@ -21,6 +21,11 @@ type Range struct {
 	// Native npm and Cargo shorthand has different bounds when prereleases
 	// are included. nil means the regular intervals apply in both modes.
 	prereleaseIntervals []Interval
+
+	// alternatives holds the bounds of each npm || alternative before they
+	// are merged. Merging can join an alternative that allows a prerelease
+	// to one that does not, and the prerelease rule applies per alternative.
+	alternatives []Interval
 }
 
 // NewRange creates a new Range from intervals.
@@ -96,6 +101,13 @@ func (r *Range) contains(version string, first *Interval, includePrereleases boo
 	for _, interval := range r.intervalsFor(includePrereleases) {
 		if intervalContains(interval, version, scheme, cmp, includePrereleases) {
 			return true
+		}
+	}
+	if !includePrereleases && scheme == schemeNPM {
+		for _, alternative := range r.alternatives {
+			if intervalContains(alternative, version, scheme, cmp, false) {
+				return true
+			}
 		}
 	}
 

@@ -577,6 +577,7 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 			prereleaseIntervals: mergeIntervals(prereleases, compareSemver),
 			Exclusions:          allExclusions,
 			RawConstraints:      allRaw,
+			alternatives:        allIntervals,
 		}, nil
 	}
 
