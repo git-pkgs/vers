@@ -927,9 +927,7 @@ func npmPartialBounds(version string) (string, string, error) {
 		fmt.Sprintf("%d.%d.%d", upperParts[0], upperParts[1], upperParts[2]), nil
 }
 
-// isNpmHyphenOperand reports whether one side of a hyphen range is a partial
-// npm version or a full semver, with an optional leading v. Anything else, such
-// as an operator, an "=" prefix or a bare word, is not a valid operand.
+// isNpmHyphenOperand reports whether one side of a hyphen range is a version or partial version.
 func isNpmHyphenOperand(operand string) bool {
 	if isPartialNpmVersion(operand) {
 		return true
