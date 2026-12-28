@@ -932,7 +932,36 @@ func isPartialNpmVersion(version string) bool {
 	return partial
 }
 
+// A hyphen endpoint may be partial, but only a full version can have a suffix.
+func validNpmHyphenEndpoint(s string) bool {
+	core, _, _ := strings.Cut(strings.TrimPrefix(s, "v"), "+")
+	core, pre, _ := strings.Cut(core, "-")
+	for part := range strings.SplitSeq(core, ".") {
+		if part == "x" || part == "X" || part == "*" {
+			continue
+		}
+		if !isDigits(part) || (len(part) > 1 && part[0] == '0') {
+			return false
+		}
+	}
+	if isPartialNpmVersion(s) {
+		return true // npmPartialBounds checks wildcard placement.
+	}
+	if strings.Count(core, ".") != 2 || !validSemverLike(s) {
+		return false
+	}
+	for id := range strings.SplitSeq(pre, ".") {
+		if len(id) > 1 && id[0] == '0' && isDigits(id) {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *Parser) parseNpmHyphenRange(lower, upper string) (*Range, error) {
+	if !validNpmHyphenEndpoint(lower) || !validNpmHyphenEndpoint(upper) {
+		return nil, fmt.Errorf("invalid npm hyphen range: %s - %s", lower, upper)
+	}
 	min := lower
 	if isPartialNpmVersion(lower) {
 		var err error

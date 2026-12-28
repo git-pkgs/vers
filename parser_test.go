@@ -218,6 +218,26 @@ func TestParseNpmRangeErrors(t *testing.T) {
 	}
 }
 
+func TestNpmHyphenEndpoints(t *testing.T) {
+	for _, input := range []string{
+		"=1.2.3 - 2.3.4", "1.2.3 - =2.3.4", "foo - 2.3.4", "1.2.3 - abc",
+		"1.2-alpha - 2", "01 - 2", "1 - 2.0.0-01", "1 - V2.x",
+		"1 - 2.0.0-alpha..1", "1.2.3 - 2.3.4 || foo - 3",
+	} {
+		if _, err := ParseNative(input, schemeNPM); err == nil {
+			t.Errorf("ParseNative(%q, npm) succeeded", input)
+		}
+	}
+	for _, input := range []string{
+		"1.2.3-alpha - 2.3.4-beta", "1.2 - 2.3", "1.x - 2.x", "v1.2.3 - 2.3.4",
+		"1.2.3 - v2.3.4", "1.2.3+build.01 - 2.3.4", "1 - 2 || 4 - 5",
+	} {
+		if r, err := ParseNative(input, schemeNPM); err != nil || r == nil || r.IsEmpty() {
+			t.Errorf("ParseNative(%q, npm) = %v, %v, want a non-empty range", input, r, err)
+		}
+	}
+}
+
 func TestParseNpmIntersectionToVers(t *testing.T) {
 	tests := []struct {
 		input    string
