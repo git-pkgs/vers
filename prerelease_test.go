@@ -170,3 +170,36 @@ func TestNpmOrAlternativesKeepTheirOwnPrereleaseBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestNpmOrAlternativesSurviveUnionAndIntersect(t *testing.T) {
+	parse := func(s string) *Range {
+		r, err := ParseNative(s, "npm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	r := parse("1.x || >=2.0.0-alpha")
+
+	for _, tc := range []struct {
+		name  string
+		combo *Range
+		want  bool
+	}{
+		{"parsed", r, true},
+		{"intersect with >=1.0.0", r.Intersect(parse(">=1.0.0")), true},
+		{"intersect with <3.0.0", r.Intersect(parse("<3.0.0")), true},
+		{"union with 5.x", r.Union(parse("5.x")), true},
+		{"union on the right", parse("5.x").Union(r), true},
+		{"intersect that excludes it", r.Intersect(parse(">=3.0.0")), false},
+	} {
+		if got := tc.combo.Contains("2.0.0-alpha"); got != tc.want {
+			t.Errorf("%s: Contains(2.0.0-alpha) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	// The operands must not change.
+	if !r.Contains("2.0.0-alpha") || len(r.alternatives) != 2 {
+		t.Error("combining ranges changed the original")
+	}
+}
