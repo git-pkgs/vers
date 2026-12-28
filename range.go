@@ -82,6 +82,15 @@ func (r *Range) contains(version string, first *Interval, includePrereleases boo
 		}
 	}
 
+	// An x-range ends at the next release minus its prereleases, so a
+	// prerelease outside the expanded bounds is out in the default mode too.
+	if !includePrereleases && (scheme == schemeNPM || scheme == schemeCargo) && r.prereleaseIntervals != nil {
+		if candidate, err := ParseVersion(version); err == nil && candidate.Prerelease != "" &&
+			!r.contains(version, nil, true) {
+			return false
+		}
+	}
+
 	// Check exclusions first
 	for _, exc := range r.Exclusions {
 		excluded := cmp(version, exc) == 0

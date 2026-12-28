@@ -582,9 +582,15 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 	}
 
 	// Handle space-separated AND constraints
-	if parts := tokenizeNpmConstraints(s); len(parts) > 1 {
+	parts := tokenizeNpmConstraints(s)
+	if len(parts) > 1 {
 		if err := p.checkConstraints(len(parts)); err != nil {
 			return nil, err
+		}
+		for _, part := range parts {
+			if strings.Contains(part, " - ") {
+				return nil, fmt.Errorf("invalid npm range: a hyphen range cannot be combined with another comparator: %s", s)
+			}
 		}
 		var result *Range
 		for _, part := range parts {
@@ -606,6 +612,11 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 		return result, nil
 	}
 
+	// A single token keeps its separators normalised, so a hyphen range
+	// separated by tabs still reads as "lower - upper".
+	if len(parts) == 1 {
+		return p.parseNpmSingleRange(parts[0])
+	}
 	return p.parseNpmSingleRange(s)
 }
 
@@ -665,6 +676,16 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 	if s == "-" {
 		return nil, fmt.Errorf("invalid npm range: hyphen without a version on both sides")
 	}
+	// Hyphen range: 1.2.3 - 2.0.0
+	if strings.Contains(s, " - ") {
+		parts := strings.SplitN(s, " - ", 2) //nolint:mnd
+		lower, upper := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		if !isNpmHyphenOperand(lower) || !isNpmHyphenOperand(upper) {
+			return nil, fmt.Errorf("invalid npm range: each side of a hyphen range is a version: %s", s)
+		}
+		return p.parseNpmHyphenRange(lower, upper)
+	}
+
 	// Caret range: ^1.2.3
 	if strings.HasPrefix(s, "^") {
 		return p.parseCaretRange(s[1:])
@@ -676,12 +697,6 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 	}
 	if strings.HasPrefix(s, "~") {
 		return p.parseTildeRange(strings.TrimSpace(s[1:]))
-	}
-
-	// Hyphen range: 1.2.3 - 2.0.0
-	if strings.Contains(s, " - ") {
-		parts := strings.SplitN(s, " - ", 2) //nolint:mnd
-		return p.parseNpmHyphenRange(strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]))
 	}
 
 	// X-range: 1.x, 1.2.x (also handle operator + x-range like >=1.x)
@@ -913,6 +928,15 @@ func npmPartialBounds(version string) (string, string, error) {
 		fmt.Sprintf("%d.%d.%d", upperParts[0], upperParts[1], upperParts[2]), nil
 }
 
+// isNpmHyphenOperand reports whether one side of a hyphen range is a version or partial version.
+func isNpmHyphenOperand(operand string) bool {
+	if isPartialNpmVersion(operand) {
+		return true
+	}
+	_, ok := parseSemverValue(operand)
+	return ok
+}
+
 func isPartialNpmVersion(version string) bool {
 	version = strings.TrimSpace(version)
 	version = strings.TrimPrefix(strings.TrimPrefix(version, "v"), "V")
@@ -933,7 +957,36 @@ func isPartialNpmVersion(version string) bool {
 	return partial
 }
 
+// A hyphen endpoint may be partial, but only a full version can have a suffix.
+func validNpmHyphenEndpoint(s string) bool {
+	core, _, _ := strings.Cut(strings.TrimPrefix(s, "v"), "+")
+	core, pre, _ := strings.Cut(core, "-")
+	for part := range strings.SplitSeq(core, ".") {
+		if part == "x" || part == "X" || part == "*" {
+			continue
+		}
+		if !isDigits(part) || (len(part) > 1 && part[0] == '0') {
+			return false
+		}
+	}
+	if isPartialNpmVersion(s) {
+		return true // npmPartialBounds checks wildcard placement.
+	}
+	if strings.Count(core, ".") != 2 || !validSemverLike(s) {
+		return false
+	}
+	for id := range strings.SplitSeq(pre, ".") {
+		if len(id) > 1 && id[0] == '0' && isDigits(id) {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *Parser) parseNpmHyphenRange(lower, upper string) (*Range, error) {
+	if !validNpmHyphenEndpoint(lower) || !validNpmHyphenEndpoint(upper) {
+		return nil, fmt.Errorf("invalid npm hyphen range: %s - %s", lower, upper)
+	}
 	min := lower
 	if isPartialNpmVersion(lower) {
 		var err error
