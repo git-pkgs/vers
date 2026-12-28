@@ -685,6 +685,10 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 		return p.parseNpmHyphenRange(lower, upper)
 	}
 
+	if !validNpmNumericComponents(s) {
+		return nil, fmt.Errorf("invalid npm range: version component exceeds the safe integer limit: %s", s)
+	}
+
 	// Caret range: ^1.2.3
 	if strings.HasPrefix(s, "^") {
 		return p.parseCaretRange(s[1:])
@@ -956,8 +960,28 @@ func isPartialNpmVersion(version string) bool {
 	return partial
 }
 
+// npm parses the version core as JavaScript numbers, which must not
+// exceed Number.MAX_SAFE_INTEGER. Compare digit strings without converting
+// to a Go int so the check also catches arbitrarily large inputs.
+func validNpmNumericComponents(s string) bool {
+	const maxSafeInteger = "9007199254740991"
+	version := strings.TrimSpace(strings.TrimLeft(s, "^~<>=! "))
+	version = strings.TrimPrefix(strings.TrimPrefix(version, "v"), "V")
+	core, _, _ := strings.Cut(version, "+")
+	core, _, _ = strings.Cut(core, "-")
+	for part := range strings.SplitSeq(core, ".") {
+		if isDigits(part) && cmpNumStr(part, maxSafeInteger) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // A hyphen endpoint may be partial, but only a full version can have a suffix.
 func validNpmHyphenEndpoint(s string) bool {
+	if !validNpmNumericComponents(s) {
+		return false
+	}
 	core, _, _ := strings.Cut(strings.TrimPrefix(s, "v"), "+")
 	core, pre, _ := strings.Cut(core, "-")
 	for part := range strings.SplitSeq(core, ".") {
