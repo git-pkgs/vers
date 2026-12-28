@@ -156,6 +156,14 @@ func TestXRangeCeilingExcludesPrereleasesOfTheNextMajor(t *testing.T) {
 		{"1.2.x >=1.3.0-alpha", "1.3.0-alpha", false},
 		{"1.x >=1.5.0-alpha", "1.5.0-alpha", true},
 		{"1.x >=1.5.0-alpha", "1.5.0", true},
+		{"^1.2.0 >=2.0.0-alpha", "2.0.0-alpha", false},
+		{"~1.2.0 >=1.3.0-alpha", "1.3.0-alpha", false},
+		{"~1.x >=2.0.0-alpha", "2.0.0-beta", false},
+		{"^1.x >=1.5.0-alpha", "1.5.0-alpha", true},
+		{">=1.x <=2.0.0-alpha", "2.0.0-alpha", true},
+		{">=1.2.x >=1.3.0-alpha", "1.3.0-alpha", true},
+		{"1.x || >=3.0.0-alpha", "3.0.0-alpha", true},
+		{"1.x || >=3.0.0-alpha", "2.0.0-alpha", false},
 	} {
 		r, err := ParseNative(tc.constraint, "npm")
 		if err != nil {
