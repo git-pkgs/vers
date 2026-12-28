@@ -954,3 +954,40 @@ func TestNpmParseManyClauses(t *testing.T) {
 		t.Error("expected non-empty range")
 	}
 }
+
+func TestParseNpmRejectsAVersionWithAnEdgeHyphen(t *testing.T) {
+	for _, input := range []string{
+		"-2.3.4",
+		"1.2.3-",
+		">=-2.3.4",
+		"<1.2.3-",
+		"^1.2.3-",
+		"~-1.2.3",
+		"1.2.3- || 2.0.0",
+		"1.2.3- <2.0.0",
+		"1.2.3 -2.3.4",
+		"1.2.3- 2.3.4",
+	} {
+		if r, err := ParseNative(input, "npm"); err == nil {
+			t.Errorf("ParseNative(%q, npm) = %v, want an error", input, r)
+		}
+	}
+
+	for input, version := range map[string]string{
+		"1.2.3-alpha":         "1.2.3-alpha",
+		">=1.2.3-0":           "1.2.3",
+		"^1.2.3-alpha.1":      "1.5.0",
+		"1.2.3+build-1":       "1.2.3",
+		"1.2.3 - 2.3.4":       "2.0.0",
+		"1.2.3-rc-1 || 2.0.0": "2.0.0",
+	} {
+		r, err := ParseNative(input, "npm")
+		if err != nil {
+			t.Errorf("ParseNative(%q, npm): %v", input, err)
+			continue
+		}
+		if !r.Contains(version) {
+			t.Errorf("ParseNative(%q, npm) does not contain %s", input, version)
+		}
+	}
+}

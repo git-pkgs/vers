@@ -659,11 +659,24 @@ func extractOperator(s string) (string, string) {
 	return "", s
 }
 
+// hasNpmEdgeHyphen reports whether the version of an npm comparator starts or
+// ends with a hyphen. A semver needs a numeric major and a non-empty
+// prerelease identifier, so a leading or trailing hyphen is never valid.
+func hasNpmEdgeHyphen(comparator string) bool {
+	version := strings.TrimLeft(comparator, "^~<>=! ")
+	version, _, _ = strings.Cut(version, "+")
+	return strings.HasPrefix(version, "-") || strings.HasSuffix(version, "-")
+}
+
 func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 	s = strings.TrimSpace(s)
 	if s == "-" {
 		return nil, fmt.Errorf("invalid npm range: hyphen without a version on both sides")
 	}
+	if hasNpmEdgeHyphen(s) {
+		return nil, fmt.Errorf("invalid npm range: a version cannot start or end with a hyphen: %s", s)
+	}
+
 	// Caret range: ^1.2.3
 	if strings.HasPrefix(s, "^") {
 		return p.parseCaretRange(s[1:])
