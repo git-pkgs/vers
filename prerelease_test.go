@@ -145,3 +145,53 @@ func TestCombinePrereleaseBounds(t *testing.T) {
 		t.Error("opt-in checks changed the original range")
 	}
 }
+
+func TestXRangeCeilingExcludesPrereleasesOfTheNextMajor(t *testing.T) {
+	for _, tc := range []struct {
+		constraint, version string
+		want                bool
+	}{
+		{"1.x >=2.0.0-alpha", "2.0.0-alpha", false},
+		{">=2.0.0-alpha 1.x", "2.0.0-alpha", false},
+		{"1.2.x >=1.3.0-alpha", "1.3.0-alpha", false},
+		{"1.x >=1.5.0-alpha", "1.5.0-alpha", true},
+		{"1.x >=1.5.0-alpha", "1.5.0", true},
+		{"^1.2.0 >=2.0.0-alpha", "2.0.0-alpha", false},
+		{"~1.2.0 >=1.3.0-alpha", "1.3.0-alpha", false},
+		{"~1.x >=2.0.0-alpha", "2.0.0-beta", false},
+		{"^1.x >=1.5.0-alpha", "1.5.0-alpha", true},
+		{">=1.x <=2.0.0-alpha", "2.0.0-alpha", true},
+		{">=1.2.x >=1.3.0-alpha", "1.3.0-alpha", true},
+		{"1.x || >=3.0.0-alpha", "3.0.0-alpha", true},
+		{"1.x || >=3.0.0-alpha", "2.0.0-alpha", false},
+		{"<1.2 >=1.2.0-alpha", "1.2.0-alpha", false},
+	} {
+		r, err := ParseNative(tc.constraint, "npm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Contains(tc.version); got != tc.want {
+			t.Errorf("npm %q contains %s = %v, want %v", tc.constraint, tc.version, got, tc.want)
+		}
+	}
+}
+
+func TestCargoCeilingExcludesPrereleasesOfTheNextMajor(t *testing.T) {
+	for _, tc := range []struct {
+		constraint, version string
+		want                bool
+	}{
+		{"^1, >=2.0.0-alpha", "2.0.0-alpha", false},
+		{"1.*, >=2.0.0-alpha", "2.0.0-alpha", false},
+		{"~1.2, >=1.3.0-alpha", "1.3.0-alpha", false},
+		{"^1, >=1.5.0-alpha", "1.5.0-alpha", true},
+	} {
+		r, err := ParseNative(tc.constraint, "cargo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Contains(tc.version); got != tc.want {
+			t.Errorf("cargo %q contains %s = %v, want %v", tc.constraint, tc.version, got, tc.want)
+		}
+	}
+}
