@@ -581,7 +581,8 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 	}
 
 	// Handle space-separated AND constraints
-	if parts := tokenizeNpmConstraints(s); len(parts) > 1 {
+	parts := tokenizeNpmConstraints(s)
+	if len(parts) > 1 {
 		if err := p.checkConstraints(len(parts)); err != nil {
 			return nil, err
 		}
@@ -610,6 +611,11 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 		return result, nil
 	}
 
+	// A single token keeps its separators normalised, so a hyphen range
+	// separated by tabs still reads as "lower - upper".
+	if len(parts) == 1 {
+		return p.parseNpmSingleRange(parts[0])
+	}
 	return p.parseNpmSingleRange(s)
 }
 
@@ -673,7 +679,7 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 	if strings.Contains(s, " - ") {
 		parts := strings.SplitN(s, " - ", 2) //nolint:mnd
 		lower, upper := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-		if strings.ContainsAny(lower+upper, "<>^~! ") {
+		if !isNpmHyphenOperand(lower) || !isNpmHyphenOperand(upper) {
 			return nil, fmt.Errorf("invalid npm range: each side of a hyphen range is a version: %s", s)
 		}
 		return p.parseNpmHyphenRange(lower, upper)
@@ -919,6 +925,17 @@ func npmPartialBounds(version string) (string, string, error) {
 	}
 	return fmt.Sprintf("%d.%d.%d", lowerParts[0], lowerParts[1], lowerParts[2]),
 		fmt.Sprintf("%d.%d.%d", upperParts[0], upperParts[1], upperParts[2]), nil
+}
+
+// isNpmHyphenOperand reports whether one side of a hyphen range is a partial
+// npm version or a full semver, with an optional leading v. Anything else, such
+// as an operator, an "=" prefix or a bare word, is not a valid operand.
+func isNpmHyphenOperand(operand string) bool {
+	if isPartialNpmVersion(operand) {
+		return true
+	}
+	_, ok := parseSemverValue(operand)
+	return ok
 }
 
 func isPartialNpmVersion(version string) bool {

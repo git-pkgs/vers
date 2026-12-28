@@ -963,6 +963,11 @@ func TestParseNpmHyphenRangeOnlyAsAWholeComparatorSet(t *testing.T) {
 		"1.2.3 - <2.0.0",
 		"^1.0.0 - 2.0.0",
 		"1 - 2 - 3",
+		"=1.2.3 - 2.3.4",
+		"=v1.2.3 - 2.3.4",
+		"foo - 2.3.4",
+		"1.2.3 - =2.3.4",
+		"1.2.3 - abc",
 	} {
 		if r, err := ParseNative(input, "npm"); err == nil {
 			t.Errorf("ParseNative(%q, npm) = %v, want an error", input, r)
@@ -974,6 +979,10 @@ func TestParseNpmHyphenRangeOnlyAsAWholeComparatorSet(t *testing.T) {
 		"1.2.3 - 2.3.4 || <1.0.0":        "0.5.0",
 		"1.2.3 - 2.3.4 || 5.0.0 - 6.0.0": "5.5.0",
 		"1 - 2":                          "2.9.0",
+		"v1.2.3 - v2.3.4":                "2.0.0",
+		"1.2.3-alpha - 2.3.4-beta":       "2.0.0",
+		"1.2.3+build - 2.3.4":            "2.0.0",
+		"1.2.3\t-\t2.3.4":                "2.0.0",
 	} {
 		r, err := ParseNative(input, "npm")
 		if err != nil {
