@@ -670,6 +670,17 @@ func extractOperator(s string) (string, string) {
 	return "", s
 }
 
+// hasNpmEdgeHyphen reports whether an npm version starts with a hyphen or has an empty prerelease.
+func hasNpmEdgeHyphen(comparator string) bool {
+	version := strings.TrimLeft(comparator, "^~<>=! ")
+	version, _, _ = strings.Cut(version, "+")
+	if strings.HasPrefix(version, "-") {
+		return true
+	}
+	_, pre, found := strings.Cut(version, "-")
+	return found && pre == ""
+}
+
 func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 	s = strings.TrimSpace(s)
 	if s == "-" {
@@ -679,10 +690,13 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 	if strings.Contains(s, " - ") {
 		parts := strings.SplitN(s, " - ", 2) //nolint:mnd
 		lower, upper := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-		if !isNpmHyphenOperand(lower) || !isNpmHyphenOperand(upper) {
+		if !isNpmHyphenOperand(lower) || !isNpmHyphenOperand(upper) || hasNpmEdgeHyphen(lower) || hasNpmEdgeHyphen(upper) {
 			return nil, fmt.Errorf("invalid npm range: each side of a hyphen range is a version: %s", s)
 		}
 		return p.parseNpmHyphenRange(lower, upper)
+	}
+	if hasNpmEdgeHyphen(s) {
+		return nil, fmt.Errorf("invalid npm range: a version cannot start with a hyphen or have an empty prerelease: %s", s)
 	}
 
 	// Caret range: ^1.2.3
