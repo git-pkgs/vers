@@ -696,7 +696,7 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 		return p.parseNpmHyphenRange(lower, upper)
 	}
 	if hasNpmEdgeHyphen(s) {
-		return nil, fmt.Errorf("invalid npm range: a version cannot start with a hyphen or end its prerelease with one: %s", s)
+		return nil, fmt.Errorf("invalid npm range: a version cannot start with a hyphen or have an empty prerelease: %s", s)
 	}
 
 	// Caret range: ^1.2.3
