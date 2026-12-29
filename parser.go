@@ -670,6 +670,21 @@ func extractOperator(s string) (string, string) {
 	return "", s
 }
 
+// npmComparatorVersion returns the version of a single comparator, without its
+// operator. It strips exactly one operator, so a doubled one such as "<<1.2.3"
+// or "~=1.2.3" leaves an operator character in the result for the caller to
+// reject.
+func npmComparatorVersion(comparator string) string {
+	comparator = strings.TrimSpace(comparator)
+	for _, prefix := range []string{"^", "~>", "~"} {
+		if rest, ok := strings.CutPrefix(comparator, prefix); ok {
+			return strings.TrimSpace(rest)
+		}
+	}
+	_, version := extractOperator(comparator)
+	return strings.TrimSpace(version)
+}
+
 // hasNpmEdgeHyphen reports whether an npm version starts with a hyphen or has an empty prerelease.
 func hasNpmEdgeHyphen(comparator string) bool {
 	version := strings.TrimLeft(comparator, "^~<>=! ")
@@ -717,6 +732,9 @@ func (p *Parser) parseNpmSingleRangeInner(s string) (*Range, error) {
 	}
 	if hasNpmEdgeHyphen(s) {
 		return nil, fmt.Errorf("invalid npm range: a version cannot start with a hyphen or have an empty prerelease: %s", s)
+	}
+	if version := npmComparatorVersion(s); version != "" && !validNpmVersion(version) {
+		return nil, fmt.Errorf("invalid npm range: not a valid version: %s", s)
 	}
 
 	// Caret range: ^1.2.3
@@ -1023,8 +1041,9 @@ func checkNpmRangeBounds(r *Range, err error) (*Range, error) {
 	return r, nil
 }
 
-// A hyphen endpoint may be partial, but only a full version can have a suffix.
-func validNpmHyphenEndpoint(s string) bool {
+// validNpmVersion reports whether s is a version a comparator or a hyphen range
+// endpoint can use. It may be partial, but only a full version can have a suffix.
+func validNpmVersion(s string) bool {
 	core, _, _ := strings.Cut(strings.TrimPrefix(s, "v"), "+")
 	core, pre, _ := strings.Cut(core, "-")
 	for part := range strings.SplitSeq(core, ".") {
@@ -1050,7 +1069,7 @@ func validNpmHyphenEndpoint(s string) bool {
 }
 
 func (p *Parser) parseNpmHyphenRange(lower, upper string) (*Range, error) {
-	if !validNpmHyphenEndpoint(lower) || !validNpmHyphenEndpoint(upper) {
+	if !validNpmVersion(lower) || !validNpmVersion(upper) {
 		return nil, fmt.Errorf("invalid npm hyphen range: %s - %s", lower, upper)
 	}
 	min := lower
