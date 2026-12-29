@@ -220,7 +220,7 @@ func (p *Parser) ParseNative(constraint string, scheme string) (*Range, error) {
 func (p *Parser) parseNative(constraint string, scheme string) (*Range, error) {
 	switch scheme {
 	case schemeNPM:
-		return p.parseNpmRange(constraint)
+		return p.parseNpmRange(constraint, true)
 	case schemeComposer:
 		return p.parseComposerRange(constraint)
 	case schemeGem, schemeRubyGems:
@@ -531,7 +531,7 @@ func intersectConsecutiveIntervals(intervals []Interval, scheme string) *Range {
 }
 
 // npm: ^1.2.3, ~1.2.3, >=1.0.0 <2.0.0, ||
-func (p *Parser) parseNpmRange(s string) (*Range, error) {
+func (p *Parser) parseNpmRange(s string, checkExpandedBounds bool) (*Range, error) {
 	s = strings.TrimSpace(s)
 	if s == "" || s == "*" || s == "x" || s == "X" {
 		return Unbounded(), nil
@@ -548,7 +548,7 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 		var allRaw []Interval
 		var prereleases []Interval
 		for _, part := range parts {
-			r, err := p.parseNpmRange(strings.TrimSpace(part))
+			r, err := p.parseNpmRange(strings.TrimSpace(part), checkExpandedBounds)
 			if err != nil {
 				return nil, err
 			}
@@ -593,7 +593,7 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 		}
 		var result *Range
 		for _, part := range parts {
-			r, err := p.parseNpmSingleRange(part)
+			r, err := p.parseNpmSingleRange(part, checkExpandedBounds)
 			if err != nil {
 				return nil, err
 			}
@@ -614,9 +614,9 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 	// A single token keeps its separators normalised, so a hyphen range
 	// separated by tabs still reads as "lower - upper".
 	if len(parts) == 1 {
-		return p.parseNpmSingleRange(parts[0])
+		return p.parseNpmSingleRange(parts[0], checkExpandedBounds)
 	}
-	return p.parseNpmSingleRange(s)
+	return p.parseNpmSingleRange(s, checkExpandedBounds)
 }
 
 // tokenizeNpmConstraints splits an npm constraint string into individual constraints,
@@ -670,7 +670,14 @@ func extractOperator(s string) (string, string) {
 	return "", s
 }
 
-func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
+func (p *Parser) parseNpmSingleRange(s string, checkExpandedBounds bool) (*Range, error) {
+	// Cargo also uses this parser. Apply npm's new expansion check only to
+	// native npm ranges, preserving Cargo's existing comparator behavior.
+	checkBounds := checkNpmRangeBounds
+	if !checkExpandedBounds {
+		checkBounds = func(r *Range, err error) (*Range, error) { return r, err }
+	}
+
 	s = strings.TrimSpace(s)
 	if s == "-" {
 		return nil, fmt.Errorf("invalid npm range: hyphen without a version on both sides")
@@ -682,7 +689,7 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 		if !isNpmHyphenOperand(lower) || !isNpmHyphenOperand(upper) {
 			return nil, fmt.Errorf("invalid npm range: each side of a hyphen range is a version: %s", s)
 		}
-		return p.parseNpmHyphenRange(lower, upper)
+		return p.parseNpmHyphenRange(lower, upper, checkExpandedBounds)
 	}
 
 	if !validNpmNumericComponents(s) {
@@ -691,15 +698,15 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 
 	// Caret range: ^1.2.3
 	if strings.HasPrefix(s, "^") {
-		return p.parseCaretRange(s[1:])
+		return checkBounds(p.parseCaretRange(s[1:], checkExpandedBounds))
 	}
 
 	// Tilde range: ~1.2.3 or ~>1.2.3
 	if strings.HasPrefix(s, "~>") {
-		return p.parseTildeRange(strings.TrimSpace(s[2:]))
+		return checkBounds(p.parseTildeRange(strings.TrimSpace(s[2:])))
 	}
 	if strings.HasPrefix(s, "~") {
-		return p.parseTildeRange(strings.TrimSpace(s[1:]))
+		return checkBounds(p.parseTildeRange(strings.TrimSpace(s[1:])))
 	}
 
 	// X-range: 1.x, 1.2.x (also handle operator + x-range like >=1.x)
@@ -707,15 +714,15 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 		// Check if there's an operator prefix
 		op, version := extractOperator(s)
 		if op != "" {
-			return p.parseNpmPartialRange(version, op)
+			return checkBounds(p.parseNpmPartialRange(version, op))
 		}
-		return p.parseXRange(s)
+		return checkBounds(p.parseXRange(s))
 	}
 	if op, version := extractOperator(s); isPartialNpmVersion(version) {
-		return p.parseNpmPartialRange(version, op)
+		return checkBounds(p.parseNpmPartialRange(version, op))
 	}
 	if isPartialNpmVersion(s) {
-		return p.parseNpmPartialRange(s, "")
+		return checkBounds(p.parseNpmPartialRange(s, ""))
 	}
 	if op, version := extractOperator(s); op != "" {
 		s = op + strings.TrimSpace(version)
@@ -733,11 +740,11 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 		}
 		return nil, fmt.Errorf("invalid constraint: %s", s)
 	}
-	return NewRange([]Interval{interval}), nil
+	return checkBounds(NewRange([]Interval{interval}), nil)
 }
 
 // ^1.2.3 := >=1.2.3 <2.0.0
-func (p *Parser) parseCaretRange(version string) (*Range, error) {
+func (p *Parser) parseCaretRange(version string, npm bool) (*Range, error) {
 	if version == "" || version == "*" || version == "x" || version == "X" {
 		return Unbounded(), nil
 	}
@@ -773,6 +780,13 @@ func (p *Parser) parseCaretRange(version string) (*Range, error) {
 
 	r := semverShorthand(version, upper, v)
 	if wildcard != nil {
+		// At npm's safe integer boundary, an x-range's next minor can be
+		// unsafe while the caret's next major is safe. The latter excludes
+		// the same valid versions and avoids creating an invalid bound.
+		if npm && !validNpmNumericComponents(wildcard.Intervals[0].Max) && validNpmNumericComponents(upper) {
+			wildcard.Intervals[0].Max = upper
+			wildcard.RawConstraints[0].Max = upper
+		}
 		wildcard.prereleaseIntervals = r.prereleaseIntervals
 		return wildcard, nil
 	}
@@ -977,6 +991,25 @@ func validNpmNumericComponents(s string) bool {
 	return true
 }
 
+// checkNpmRangeBounds checks the expanded intervals used by the default npm
+// range. RawConstraints may keep an unused expansion for VERS rendering, and
+// the optional prerelease intervals may have a synthetic next-patch ceiling.
+// Do this before ranges are combined, so an unsafe comparator cannot disappear
+// when it is intersected with another one.
+func checkNpmRangeBounds(r *Range, err error) (*Range, error) {
+	if err != nil {
+		return nil, err
+	}
+	for _, interval := range r.Intervals {
+		for _, bound := range []string{interval.Min, interval.Max} {
+			if !validNpmNumericComponents(bound) {
+				return nil, fmt.Errorf("invalid npm range: expanded version component exceeds the safe integer limit: %s", bound)
+			}
+		}
+	}
+	return r, nil
+}
+
 // A hyphen endpoint may be partial, but only a full version can have a suffix.
 func validNpmHyphenEndpoint(s string) bool {
 	if !validNpmNumericComponents(s) {
@@ -1006,7 +1039,7 @@ func validNpmHyphenEndpoint(s string) bool {
 	return true
 }
 
-func (p *Parser) parseNpmHyphenRange(lower, upper string) (*Range, error) {
+func (p *Parser) parseNpmHyphenRange(lower, upper string, checkExpandedBounds bool) (*Range, error) {
 	if !validNpmHyphenEndpoint(lower) || !validNpmHyphenEndpoint(upper) {
 		return nil, fmt.Errorf("invalid npm hyphen range: %s - %s", lower, upper)
 	}
@@ -1043,6 +1076,9 @@ func (p *Parser) parseNpmHyphenRange(lower, upper string) (*Range, error) {
 		expanded.MaxInclusive = false
 	}
 	r.prereleaseIntervals = []Interval{expanded}
+	if checkExpandedBounds {
+		return checkNpmRangeBounds(r, nil)
+	}
 	return r, nil
 }
 
@@ -1393,7 +1429,7 @@ func (p *Parser) parseCargoRange(s string) (*Range, error) {
 		return result, nil
 	}
 	if s != "" && !strings.ContainsAny(s, "^~*<>=") {
-		return p.parseCaretRange(s)
+		return p.parseCaretRange(s, false)
 	}
 	if operator, version := extractOperator(s); operator == "<" && isPartialNpmVersion(version) {
 		lower, _, err := npmPartialBounds(version)
@@ -1402,7 +1438,7 @@ func (p *Parser) parseCargoRange(s string) (*Range, error) {
 		}
 		return NewRange([]Interval{NewInterval("", lower+"-0", false, false)}), nil
 	}
-	return p.parseNpmRange(s)
+	return p.parseNpmRange(s, false)
 }
 
 // go: >=1.0.0, <2.0.0
