@@ -671,9 +671,29 @@ func extractOperator(s string) (string, string) {
 }
 
 // npmComparatorVersion returns the version of a single comparator, without its
-// operator.
+// operator. It strips exactly one operator, so a doubled one such as "<<1.2.3"
+// or "~=1.2.3" leaves an operator character in the result for the caller to
+// reject.
 func npmComparatorVersion(comparator string) string {
-	return strings.TrimSpace(strings.TrimLeft(comparator, "^~<>=! "))
+	comparator = strings.TrimSpace(comparator)
+	for _, prefix := range []string{"^", "~>", "~"} {
+		if rest, ok := strings.CutPrefix(comparator, prefix); ok {
+			return strings.TrimSpace(rest)
+		}
+	}
+	_, version := extractOperator(comparator)
+	return strings.TrimSpace(version)
+}
+
+// hasNpmEdgeHyphen reports whether an npm version starts with a hyphen or has an empty prerelease.
+func hasNpmEdgeHyphen(comparator string) bool {
+	version := strings.TrimLeft(comparator, "^~<>=! ")
+	version, _, _ = strings.Cut(version, "+")
+	if strings.HasPrefix(version, "-") {
+		return true
+	}
+	_, pre, found := strings.Cut(version, "-")
+	return found && pre == ""
 }
 
 func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
@@ -685,12 +705,15 @@ func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
 	if strings.Contains(s, " - ") {
 		parts := strings.SplitN(s, " - ", 2) //nolint:mnd
 		lower, upper := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-		if !isNpmHyphenOperand(lower) || !isNpmHyphenOperand(upper) {
+		if !isNpmHyphenOperand(lower) || !isNpmHyphenOperand(upper) || hasNpmEdgeHyphen(lower) || hasNpmEdgeHyphen(upper) {
 			return nil, fmt.Errorf("invalid npm range: each side of a hyphen range is a version: %s", s)
 		}
 		return p.parseNpmHyphenRange(lower, upper)
 	}
-	if version := npmComparatorVersion(s); version != "" && !validNpmHyphenEndpoint(version) {
+	if hasNpmEdgeHyphen(s) {
+		return nil, fmt.Errorf("invalid npm range: a version cannot start with a hyphen or have an empty prerelease: %s", s)
+	}
+	if version := npmComparatorVersion(s); version != "" && !validNpmVersion(version) {
 		return nil, fmt.Errorf("invalid npm range: not a valid version: %s", s)
 	}
 
@@ -965,8 +988,9 @@ func isPartialNpmVersion(version string) bool {
 	return partial
 }
 
-// A hyphen endpoint may be partial, but only a full version can have a suffix.
-func validNpmHyphenEndpoint(s string) bool {
+// validNpmVersion reports whether s is a version a comparator or a hyphen range
+// endpoint can use. It may be partial, but only a full version can have a suffix.
+func validNpmVersion(s string) bool {
 	core, _, _ := strings.Cut(strings.TrimPrefix(s, "v"), "+")
 	core, pre, _ := strings.Cut(core, "-")
 	for part := range strings.SplitSeq(core, ".") {
@@ -992,7 +1016,7 @@ func validNpmHyphenEndpoint(s string) bool {
 }
 
 func (p *Parser) parseNpmHyphenRange(lower, upper string) (*Range, error) {
-	if !validNpmHyphenEndpoint(lower) || !validNpmHyphenEndpoint(upper) {
+	if !validNpmVersion(lower) || !validNpmVersion(upper) {
 		return nil, fmt.Errorf("invalid npm hyphen range: %s - %s", lower, upper)
 	}
 	min := lower
