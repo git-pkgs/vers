@@ -21,6 +21,11 @@ type Range struct {
 	// Native npm and Cargo shorthand has different bounds when prereleases
 	// are included. nil means the regular intervals apply in both modes.
 	prereleaseIntervals []Interval
+
+	// alternatives holds the bounds of each npm || alternative before they
+	// are merged. Merging can join an alternative that allows a prerelease
+	// to one that does not, and the prerelease rule applies per alternative.
+	alternatives []Interval
 }
 
 // NewRange creates a new Range from intervals.
@@ -105,6 +110,13 @@ func (r *Range) contains(version string, first *Interval, includePrereleases boo
 	for _, interval := range r.intervalsFor(includePrereleases) {
 		if intervalContains(interval, version, scheme, cmp, includePrereleases) {
 			return true
+		}
+	}
+	if !includePrereleases && scheme == schemeNPM {
+		for _, alternative := range r.alternatives {
+			if intervalContains(alternative, version, scheme, cmp, false) {
+				return true
+			}
 		}
 	}
 
@@ -335,7 +347,19 @@ func (r *Range) Union(other *Range) *Range {
 		all := slices.Concat(left.intervalsFor(true), right.intervalsFor(true))
 		result.prereleaseIntervals = mergePrereleaseIntervals(all)
 	}
+	if len(left.alternatives) > 0 || len(right.alternatives) > 0 {
+		result.alternatives = slices.Concat(left.alternativesOrIntervals(), right.alternativesOrIntervals())
+	}
 	return result
+}
+
+// alternativesOrIntervals returns the per-alternative bounds, or the regular
+// intervals when the range was not built from an npm || expression.
+func (r *Range) alternativesOrIntervals() []Interval {
+	if len(r.alternatives) > 0 {
+		return r.alternatives
+	}
+	return r.Intervals
 }
 
 func (left *Range) union(right *Range) *Range {
@@ -518,6 +542,9 @@ func (r *Range) Intersect(other *Range) *Range {
 	if hasPrereleaseBounds {
 		pairs := intersectPairs(left.intervalsFor(true), right.intervalsFor(true), schemeNPM)
 		result.prereleaseIntervals = mergePrereleaseIntervals(pairs)
+	}
+	if len(left.alternatives) > 0 || len(right.alternatives) > 0 {
+		result.alternatives = intersectPairs(left.alternativesOrIntervals(), right.alternativesOrIntervals(), left.Scheme)
 	}
 
 	// A lower and an upper bound join into one range (">=1|<2"); anything else joined is a union.
