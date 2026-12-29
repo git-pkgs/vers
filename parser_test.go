@@ -1015,6 +1015,96 @@ func TestParseNpmHyphenRangeOnlyAsAWholeComparatorSet(t *testing.T) {
 	}
 }
 
+func TestParseNpmRejectsAMalformedVersionInAnyComparator(t *testing.T) {
+	for _, input := range []string{
+		"1.2.3-<2",
+		"V1.2.3",
+		">=V1.2.3",
+		"01.2.3",
+		"1.02.3",
+		"1.2.03",
+		"^01.2.3",
+		"~1.02.3",
+		"1-alpha",
+		"1.2-alpha",
+		">=1-alpha",
+		"1.2.3-01",
+		"1.2.3-alpha..1",
+		"1.2.3-alpha.01",
+		"1.2.3+",
+		"<1.2.3-<2 || 2.0.0",
+		// A doubled operator is not a version. node-semver rejects all six.
+		"<<1.2.3",
+		">==1.2.3",
+		"==1.2.3",
+		"~~1.2.3",
+		"^^1.2.3",
+		"^>1.2.3",
+		// node-semver accepts all eight of these, but main returned a range
+		// with the raw string as a bound, so an error is the better result.
+		"1+build",
+		"1.2+build",
+		">=1+build",
+		"1.x+build",
+		"1.2.x-alpha",
+		"1.2.3+a+b",
+		"~=1.2.3",
+		"^=1.2.3",
+	} {
+		if r, err := ParseNative(input, "npm"); err == nil {
+			t.Errorf("ParseNative(%q, npm) = %v, want an error", input, r)
+		}
+	}
+
+	for _, input := range []string{
+		"1.2.3",
+		"v1.2.3",
+		"=1.2.3",
+		">=1.2.3",
+		">= 1.2.3",
+		"1.2.3-alpha.1",
+		"1.2.3-0",
+		"1.2.3-a.0b",
+		"1.2.3+build.01",
+		"^0.0.3",
+		"^1.2.x",
+		"~1.2",
+		">=1.x",
+		"1.x",
+		"1.2.*",
+		"*",
+		"",
+		"1.2.3 || 2.x",
+		">=1.0.0 <2.0.0",
+	} {
+		if _, err := ParseNative(input, "npm"); err != nil {
+			t.Errorf("ParseNative(%q, npm): %v", input, err)
+		}
+	}
+}
+
+func TestParseCargoRejectsAMalformedVersionInAComparator(t *testing.T) {
+	for _, input := range []string{
+		">=01.2.3",
+		">=1.2.3-01",
+		">=V1.2.3",
+		">=1+build",
+	} {
+		if r, err := ParseNative(input, "cargo"); err == nil {
+			t.Errorf("ParseNative(%q, cargo) = %v, want an error", input, r)
+		}
+	}
+
+	for _, input := range []string{
+		">=1.2.3+build",
+		">=1.2, <2",
+	} {
+		if _, err := ParseNative(input, "cargo"); err != nil {
+			t.Errorf("ParseNative(%q, cargo): %v", input, err)
+		}
+	}
+}
+
 func TestParseNpmEdgeHyphenVersions(t *testing.T) {
 	for _, input := range []string{
 		"-2.3.4",
