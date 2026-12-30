@@ -173,6 +173,8 @@ func (p *Parser) parseFreeBSDRange(s string) (*Range, error) {
 			clause = rest
 		}
 		result = result.Union(r)
+		// Sorting the original bounds can pair limits from different clauses.
+		result.RawConstraints = nil
 	}
 	return result, nil
 }

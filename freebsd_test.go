@@ -40,6 +40,10 @@ func TestFreeBSDNativeRanges(t *testing.T) {
 		constraint, version string
 		want                bool
 	}{
+		{"< 2,1 || >= 1,1", "3,1", true},
+		{">= 1, < 5 || >= 2, < 3", "9", false},
+		{"!= 1 || != 2", "3", true},
+		{">= 1.6, <= 1.6.15 || >= 1.5, <= 1.6.9", "0", false},
 		{"< 152.0.0,2", "152.0.0,1", true},
 		{">= 1.0,1, < 1.0_2,1", "1.0_1,1", true},
 		{">= 1.0,1,< 1.0_2,1", "1.0_2,1", false},
