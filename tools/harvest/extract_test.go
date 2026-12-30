@@ -13,6 +13,11 @@ func TestExtractors(t *testing.T) {
 		want    []comparison
 	}{
 		{
+			name: "freebsd", extract: extractFreeBSD,
+			files: map[string]string{"tests/frontend/version.sh": `atf_check -o inline:"<\n" -s exit:0 pkg version -t 2 1,1`},
+			want:  []comparison{{left: "2", right: "1,1", result: -1}},
+		},
+		{
 			name: "node-semver", extract: extractNodeSemver,
 			files: map[string]string{
 				"test/fixtures/comparisons.js": "['2.0.0', '1.0.0']\n['v2.0.0', '1.0.0', true]\n",

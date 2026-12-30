@@ -593,3 +593,13 @@ func debianVersion(epoch, version, revision string) string {
 	}
 	return result
 }
+
+func extractFreeBSD(files map[string]string) ([]comparison, error) {
+	pattern := regexp.MustCompile(`(?m)^\s*atf_check -o inline:"([<>=])\\n" -s exit:0 pkg version -t (\S+) (\S+)$`)
+	var items []comparison
+	for _, match := range pattern.FindAllStringSubmatch(files["tests/frontend/version.sh"], -1) {
+		result, _ := strictOperatorResult(match[1])
+		items = append(items, comparison{left: match[2], right: match[3], result: result})
+	}
+	return requireComparisons(items)
+}

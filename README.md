@@ -232,6 +232,7 @@ uri = vers.ToVersString(r, "npm")
 | Hex | `hex`, `elixir` | `~> 1.2`, `>= 1.0 and < 2.0` |
 | Debian | `deb`, `debian` | `>> 1.0`, `<< 2.0`, `>= 1.0` |
 | RPM | `rpm` | `>= 1.0`, `<= 2.0` |
+| FreeBSD | `freebsd` | `>= 1.0,1, < 1.0_2,1`, `< 152.0.0,2` |
 | Conan | `conan` | `^1.2`, `~1.2`, `>1 <2`, `||` |
 | OpenSSL | `openssl` | `1.1.1w`, `1.1.1w, 3.0.0` |
 | Nginx | `nginx` | `0.8.40+`, `0.7.52-0.8.39` |

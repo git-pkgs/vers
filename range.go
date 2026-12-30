@@ -61,7 +61,7 @@ func mergePrereleaseIntervals(intervals []Interval) []Interval {
 func (r *Range) contains(version string, first *Interval, includePrereleases bool) bool {
 	scheme := canonicalScheme(r.Scheme)
 	cmp := compareFuncFor(r.Scheme)
-	if scheme == schemeBazel && !validVersionForScheme(version, scheme) {
+	if requiresValidVersion(scheme) && !validVersionForScheme(version, scheme) {
 		return false
 	}
 	if scheme == schemeCargo {
