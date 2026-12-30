@@ -124,9 +124,16 @@ func compareFreeBSD(a, b string) int {
 }
 
 func freeBSDPrerelease(s string) bool {
-	for word := range strings.FieldsFuncSeq(splitFreeBSD(s).version, func(r rune) bool { return r > 'z' || !isASCIIAlpha(byte(r)) }) {
-		word = strings.ToLower(word)
-		if word != "pl" && freeBSDStage(word) {
+	s = splitFreeBSD(s).version
+	for first := true; s != ""; first = false {
+		if s[0] == '+' {
+			s = s[1:]
+			continue
+		}
+		var part freeBSDComponent
+		part, s = nextFreeBSDComponent(s)
+		// Ports shorten 1.0-beta1 to 1.0.b1; a letter with no number sorts below 1.0.
+		if !first && part.number < 0 && part.letter != 0 {
 			return true
 		}
 	}

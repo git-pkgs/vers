@@ -82,6 +82,17 @@ func TestFreeBSDScheme(t *testing.T) {
 	if !IsPrereleaseWithScheme(version, "freebsd") || !IsStableWithScheme("1.0_1,2", "freebsd") {
 		t.Error("incorrect FreeBSD release classification")
 	}
+	for version, want := range map[string]bool{
+		"1.0.b1": true, "1.0beta1": true, "1.0.a3": true, "1.0.r2": true, "1.0snap1": true, "1.0.d2": true,
+		"1.0b1": false, "1.0pl1": false, "1.0.pl1": false, "g20240101": false, "1.0+b1": true, "2.*": false,
+	} {
+		if got := IsPrereleaseWithScheme(version, "freebsd"); got != want {
+			t.Errorf("prerelease %q = %v, want %v", version, got, want)
+		}
+		if got := IsStableWithScheme(version, "freebsd"); got == want {
+			t.Errorf("stable %q = %v, want %v", version, got, !want)
+		}
+	}
 	for _, s := range []string{"1,bad", "1_", "1,", "1_2,bad", "1,2, <", "< 2 ||"} {
 		if _, err := ParseNative(s, "freebsd"); err == nil {
 			t.Errorf("accepted %q", s)
