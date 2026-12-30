@@ -220,7 +220,7 @@ func (p *Parser) ParseNative(constraint string, scheme string) (*Range, error) {
 func (p *Parser) parseNative(constraint string, scheme string) (*Range, error) {
 	switch scheme {
 	case schemeNPM:
-		return p.parseNpmRange(constraint)
+		return p.parseNpmRange(constraint, true)
 	case schemeComposer:
 		return p.parseComposerRange(constraint)
 	case schemeGem, schemeRubyGems:
@@ -531,7 +531,7 @@ func intersectConsecutiveIntervals(intervals []Interval, scheme string) *Range {
 }
 
 // npm: ^1.2.3, ~1.2.3, >=1.0.0 <2.0.0, ||
-func (p *Parser) parseNpmRange(s string) (*Range, error) {
+func (p *Parser) parseNpmRange(s string, npm bool) (*Range, error) {
 	s = strings.TrimSpace(s)
 	if s == "" || s == "*" || s == "x" || s == "X" {
 		return Unbounded(), nil
@@ -548,7 +548,7 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 		var allRaw []Interval
 		var prereleases []Interval
 		for _, part := range parts {
-			r, err := p.parseNpmRange(strings.TrimSpace(part))
+			r, err := p.parseNpmRange(strings.TrimSpace(part), npm)
 			if err != nil {
 				return nil, err
 			}
@@ -593,7 +593,7 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 		}
 		var result *Range
 		for _, part := range parts {
-			r, err := p.parseNpmSingleRange(part)
+			r, err := p.parseNpmSingleRange(part, npm)
 			if err != nil {
 				return nil, err
 			}
@@ -614,9 +614,9 @@ func (p *Parser) parseNpmRange(s string) (*Range, error) {
 	// A single token keeps its separators normalised, so a hyphen range
 	// separated by tabs still reads as "lower - upper".
 	if len(parts) == 1 {
-		return p.parseNpmSingleRange(parts[0])
+		return p.parseNpmSingleRange(parts[0], npm)
 	}
-	return p.parseNpmSingleRange(s)
+	return p.parseNpmSingleRange(s, npm)
 }
 
 // tokenizeNpmConstraints splits an npm constraint string into individual constraints,
@@ -696,7 +696,27 @@ func hasNpmEdgeHyphen(comparator string) bool {
 	return found && pre == ""
 }
 
-func (p *Parser) parseNpmSingleRange(s string) (*Range, error) {
+func (p *Parser) parseNpmSingleRange(s string, npm bool) (*Range, error) {
+	if npm {
+		s = strings.TrimSpace(s)
+		lower, upper, hyphen := strings.Cut(s, " - ")
+		if hyphen {
+			if !validNpmNumericComponents(lower) || !validNpmNumericComponents(upper) {
+				return nil, fmt.Errorf("invalid npm hyphen range: version component exceeds the safe integer limit: %s", s)
+			}
+		} else if !validNpmNumericComponents(s) {
+			return nil, fmt.Errorf("invalid npm range: version component exceeds the safe integer limit: %s", s)
+		}
+	}
+
+	r, err := p.parseNpmSingleRangeInner(s)
+	if npm {
+		return checkNpmRangeBounds(r, err)
+	}
+	return r, err
+}
+
+func (p *Parser) parseNpmSingleRangeInner(s string) (*Range, error) {
 	s = strings.TrimSpace(s)
 	if s == "-" {
 		return nil, fmt.Errorf("invalid npm range: hyphen without a version on both sides")
@@ -986,6 +1006,39 @@ func isPartialNpmVersion(version string) bool {
 		}
 	}
 	return partial
+}
+
+// npm parses the version core as JavaScript numbers, which must not
+// exceed Number.MAX_SAFE_INTEGER. Compare digit strings without converting
+// to a Go int so the check also catches arbitrarily large inputs.
+func validNpmNumericComponents(s string) bool {
+	const maxSafeInteger = "9007199254740991"
+	version := strings.TrimSpace(strings.TrimLeft(s, "^~<>=! "))
+	version = strings.TrimPrefix(strings.TrimPrefix(version, "v"), "V")
+	core, _, _ := strings.Cut(version, "+")
+	core, _, _ = strings.Cut(core, "-")
+	for part := range strings.SplitSeq(core, ".") {
+		if isDigits(part) && cmpNumStr(part, maxSafeInteger) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// checkNpmRangeBounds checks the expanded bounds before ranges are combined,
+// so an unsafe comparator cannot disappear when intersected with another one.
+func checkNpmRangeBounds(r *Range, err error) (*Range, error) {
+	if err != nil {
+		return nil, err
+	}
+	for _, interval := range r.Intervals {
+		for _, bound := range []string{interval.Min, interval.Max} {
+			if !validNpmNumericComponents(bound) {
+				return nil, fmt.Errorf("invalid npm range: expanded version component exceeds the safe integer limit: %s", bound)
+			}
+		}
+	}
+	return r, nil
 }
 
 // validNpmVersion reports whether s is a version a comparator or a hyphen range
@@ -1411,7 +1464,7 @@ func (p *Parser) parseCargoRange(s string) (*Range, error) {
 		}
 		return NewRange([]Interval{NewInterval("", lower+"-0", false, false)}), nil
 	}
-	return p.parseNpmRange(s)
+	return p.parseNpmRange(s, false)
 }
 
 // go: >=1.0.0, <2.0.0
