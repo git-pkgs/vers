@@ -85,6 +85,8 @@ func TestFreeBSDScheme(t *testing.T) {
 	for version, want := range map[string]bool{
 		"1.0.b1": true, "1.0beta1": true, "1.0.a3": true, "1.0.r2": true, "1.0snap1": true, "1.0.d2": true,
 		"1.0b1": false, "1.0pl1": false, "1.0.pl1": false, "g20240101": false, "1.0+b1": true, "2.*": false,
+		"10.7.p2": false, "10.7.p2_1,1": false, "1.0.g20240101": false, "2.4.1.s": false, "b1": false,
+		"rc1": true, "beta1": true, "alpha1": true, "snap1": true, "1.0.pre1": true, "1.0pre1": true,
 	} {
 		if got := IsPrereleaseWithScheme(version, "freebsd"); got != want {
 			t.Errorf("prerelease %q = %v, want %v", version, got, want)

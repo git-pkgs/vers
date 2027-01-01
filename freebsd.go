@@ -130,12 +130,19 @@ func freeBSDPrerelease(s string) bool {
 			s = s[1:]
 			continue
 		}
-		var part freeBSDComponent
-		part, s = nextFreeBSDComponent(s)
-		// Ports shorten 1.0-beta1 to 1.0.b1; a letter with no number sorts below 1.0.
-		if !first && part.number < 0 && part.letter != 0 {
+		end := 0
+		for end < len(s) && isASCIIAlpha(s[end]) {
+			end++
+		}
+		word := strings.ToLower(s[:end])
+		if word != "pl" && freeBSDStage(word) {
 			return true
 		}
+		// Ports shorten 1.0-beta1 to 1.0.b1, but also 10.7p2 to 10.7.p2 and 1.0-g20240101 to 1.0.g20240101.
+		if !first && len(word) == 1 && strings.IndexByte("abrd", word[0]) >= 0 {
+			return true
+		}
+		_, s = nextFreeBSDComponent(s)
 	}
 	return false
 }
