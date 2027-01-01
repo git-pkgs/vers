@@ -12,6 +12,10 @@ var (
 	intDotVersionRegex = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)*$`)
 )
 
+func requiresValidVersion(scheme string) bool {
+	return scheme == schemeBazel || scheme == schemeFreeBSD
+}
+
 func validVersionForScheme(version, scheme string) bool { //nolint:gocyclo
 	if scheme == schemeBazel {
 		_, ok := parseBazelVersion(version)
@@ -44,6 +48,8 @@ func validVersionForScheme(version, scheme string) bool { //nolint:gocyclo
 	case schemeOpenSSL:
 		_, ok := parseOpenSSLVersion(version)
 		return ok
+	case schemeFreeBSD:
+		return freeBSDVersion.MatchString(version)
 	case schemeAPK, schemeAlpine:
 		return validAPKVersion(version)
 	case schemeMaven, schemeLexicographic, schemeDatetime, schemeGentoo, schemeALPM, schemeConan:
@@ -80,7 +86,7 @@ func normalizeVersionForScheme(version, scheme string) (string, error) {
 	case schemeSemVer, schemeNPM, schemeCargo, schemeGo, schemeGolang, schemeHex, schemeElixir:
 		return normalizeSemverLike(version, scheme == schemeGo || scheme == schemeGolang), nil
 	case schemeGem, schemeRubyGems, schemeDeb, schemeDebian, schemeRPM, schemeNuGet, schemeIntDot, schemeOpenSSL,
-		schemeMaven, schemeLexicographic, schemeDatetime, schemeAPK, schemeAlpine, schemeGentoo, schemeALPM, schemeConan:
+		schemeMaven, schemeLexicographic, schemeDatetime, schemeAPK, schemeAlpine, schemeFreeBSD, schemeGentoo, schemeALPM, schemeConan:
 		return version, nil
 	default:
 		return Normalize(version)

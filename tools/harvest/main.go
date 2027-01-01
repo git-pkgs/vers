@@ -202,6 +202,13 @@ var sources = []sourceSpec{
 		outputFile: "go_version_cmp_test.json", extract: extractGo,
 	},
 	{
+		name: "FreeBSD pkg", scheme: "freebsd",
+		repository: "https://github.com/freebsd/pkg.git",
+		commit:     "0760dad78c688f358c039a797839dd651f4a11cd", license: "BSD-2-Clause",
+		localPath: "freebsd/pkg", sourceFiles: []string{"tests/frontend/version.sh"},
+		outputFile: "freebsd_version_cmp_test.json", extract: extractFreeBSD,
+	},
+	{
 		name:       "univers",
 		repository: "https://github.com/package-url/univers.git",
 		commit:     "f365e4ee6eea8ebf1ad9219ccf4c4d523e822fb2",

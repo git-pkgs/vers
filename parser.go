@@ -241,6 +241,8 @@ func (p *Parser) parseNative(constraint string, scheme string) (*Range, error) {
 		return p.parseHexRange(constraint)
 	case schemeDeb, schemeDebian:
 		return p.parseDebianRange(constraint)
+	case schemeFreeBSD:
+		return p.parseFreeBSDRange(constraint)
 	case schemeRPM:
 		return p.parseRpmRange(constraint)
 	case schemeConan:
@@ -448,7 +450,7 @@ func parseConstraints(constraintsStr, scheme string) (*Range, error) {
 		if err != nil {
 			return nil, err
 		}
-		if scheme == schemeBazel && !validVersionForScheme(constraint.Version, scheme) {
+		if requiresValidVersion(scheme) && !validVersionForScheme(constraint.Version, scheme) {
 			return nil, fmt.Errorf("invalid %s version: %s", scheme, constraint.Version)
 		}
 

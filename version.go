@@ -23,6 +23,7 @@ const (
 	schemeElixir        = "elixir"
 	schemeGem           = "gem"
 	schemeGentoo        = "gentoo"
+	schemeFreeBSD       = "freebsd"
 	schemeGo            = "go"
 	schemeGolang        = "golang"
 	schemeHex           = "hex"
@@ -380,6 +381,8 @@ func compareFuncFor(scheme string) func(a, b string) int {
 		return compareIntDot
 	case schemeAPK, schemeAlpine:
 		return func(a, b string) int { return orderInvalid(compareAPK(a, b), a, b, schemeAPK) }
+	case schemeFreeBSD:
+		return compareFreeBSD
 	case schemeGentoo:
 		return compareGentoo
 	case schemeALPM:

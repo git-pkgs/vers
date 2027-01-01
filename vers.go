@@ -53,6 +53,7 @@ func Parse(versURI string) (*Range, error) {
 //   - hex/elixir: ~> 1.2, >= 1.0 and < 2.0
 //   - deb/debian: >= 1.0, << 2.0
 //   - rpm: >= 1.0, <= 2.0
+//   - freebsd: >= 1.0,1, < 1.0_2,1
 //   - conan: ^1.2, ~1.2, >1 <2, ||
 //   - openssl: exact versions, optionally comma-separated
 //   - nginx: 0.8.40+, 0.7.52-0.8.39
@@ -197,6 +198,8 @@ func classifyVersionWithScheme(version, scheme string) (bool, bool) {
 			return true, strings.HasPrefix(parsed.patch, "-")
 		}
 		return true, strings.HasPrefix(parsed.patch, "-alpha") || strings.HasPrefix(parsed.patch, "-beta")
+	case schemeFreeBSD:
+		return true, freeBSDPrerelease(version)
 	case schemeGentoo:
 		return true, gentooVersionIsPrerelease(version)
 	case schemeAPK:
